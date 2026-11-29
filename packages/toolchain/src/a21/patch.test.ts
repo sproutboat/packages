@@ -225,8 +225,10 @@ test("a shared prelude owns fetch and the timers: the worker compile links no ne
   expect(appUnit).toContain("twice");
   const main = await readFile(join(out, "porf__main.c"), "utf8");
   expect(main).not.toMatch(/^(?:PORF_CC )?jsval p_\w*__23twice/m);
-  // P2: the function-record and name regions sit at the pinned offsets (the image is sparse between them).
-  expect(main).toContain("porf_fnrecs");
+  // P2: alpha 27 has no `porf_fnrecs` or `porf_dbase_*` symbols (offsets are literals), and the zero data starts at the pinned 4 MiB
+  // (the names sit at 2 MiB; the image is sparse between them).
+  expect(main).not.toContain("porf_fnrecs");
+  expect(Number(main.match(/const u32 porf_static_end = (\d+)u;/)?.[1])).toBeGreaterThanOrEqual(4194304);
 }, 120_000);
 
 test("plan 001 step B: the collector's budget and nursery cap are clamped by the app's memory limit", async () => {
@@ -437,7 +439,7 @@ test("P14: runtime globals are pinned to the template's set, and a free referenc
   const prelude =
     "globalThis.performance = { now() { return 1; }, timeOrigin: 0 };\n" +
     "Object.defineProperty(globalThis, 'process', { get() { return { env: {}, platform: 'linux' }; }, set(v) {}, configurable: true });\n" +
-    'globalThis.__sbAnchor = () => [ MessageEvent, global, parseInt, parseFloat, JSON.stringify, " x".trimStart(), [] instanceof Array, console.log(1, 2) ];\nexport {};\n';
+    'globalThis.__sbAnchor = () => [ MessageEvent, global, parseInt, parseFloat, JSON.stringify, " x".trimStart(), [] instanceof Array, console.log(1, 2), performance.now(), typeof process.stdin, typeof process ];\nexport {};\n';
   const compile = async (name: string, body: string, pin?: string[]) => {
     const work = join(root, name);
     await mkdir(work);
