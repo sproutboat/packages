@@ -12,6 +12,7 @@ import {
   stripSecretValues,
   validateMetadata,
   validateModules,
+  type JsonObject,
   type WorkerBinding,
 } from "./index";
 
@@ -26,6 +27,58 @@ const refusal = (input: Parameters<typeof validateMetadata>[0], options?: Parame
   if (result.ok) throw new Error("expected a refusal");
   return result.errors;
 };
+
+describe("exports (Cloudflare's current upload and Alchemy's Cloudflare provider declare Durable Objects this way)", () => {
+  test("a durable-object export, sqlite or kv, is accepted with one warning, and the migration-less upload still builds", () => {
+    const result = ok({
+      ...base,
+      exports: {
+        COUNTER: { type: "durable-object", storage: "sqlite" },
+        ROOMS: { type: "durable-object", storage: "kv" },
+        PLAIN: { type: "durable-object" },
+      },
+    });
+    expect(result.warnings.filter((w) => w.startsWith("exports:"))).toHaveLength(1);
+    expect(result.value.migrations).toBeUndefined();
+  });
+
+  test("the metadata Alchemy 2.0.0-beta.87 sends (exports, tags, keep_assets, observability) validates", () => {
+    const sent = {
+      bindings: [
+        { type: "durable_object_namespace", name: "COUNTER", class_name: "COUNTER" },
+        { type: "plain_text", name: "ALCHEMY_STAGE", text: "prod" },
+      ],
+      compatibility_date: "2026-08-31",
+      compatibility_flags: ["new_module_registry"],
+      keep_assets: false,
+      main_module: "Api.js",
+      observability: { enabled: true, logs: { enabled: true, invocation_logs: true } },
+      tags: ["alchemy:stack:AlchemyDemo", "alchemy:stage:prod"],
+      exports: { COUNTER: { type: "durable-object", storage: "sqlite" } },
+    };
+    expect(ok(sent, { compatibilityFloor: WORKERS_COMPAT_FLOOR }).value.bindings).toHaveLength(2);
+  });
+
+  test("any other export type, a bad storage, a missing type or a non-object is refused by name", () => {
+    const messages = (exports: JsonObject) =>
+      refusal({ ...base, exports })
+        .map((e) => e.message)
+        .join(" | ");
+    expect(messages({ Entry: { type: "worker-entrypoint" } })).toContain('type "worker-entrypoint"');
+    expect(messages({ C: { type: "durable-object", storage: "d1" } })).toContain('storage must be "sqlite" or "kv"');
+    expect(messages({ C: {} })).toContain("must be an object with a type");
+    expect(
+      refusal({ ...base, exports: [] })
+        .map((e) => e.message)
+        .join(" | "),
+    ).toContain("metadata.exports must be an object");
+    expect(
+      refusal({ ...base, exports: "x" })
+        .map((e) => e.message)
+        .join(" | "),
+    ).toContain("metadata.exports must be an object");
+  });
+});
 
 describe("schema file", () => {
   test("lists exactly the accepted binding types, module types, flags and fields", () => {
