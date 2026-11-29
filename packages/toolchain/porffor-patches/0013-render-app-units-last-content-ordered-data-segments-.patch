@@ -4,22 +4,28 @@ Date: Sun, 15 Nov 2026 00:00:00 +0000
 Subject: [PATCH] render: app units last, content-ordered data segments, pinned
  ABI regions (P2, P3, P6)
 
-App units go last, in their original order, so every shared unit keeps its function-index base, and
-the module ABI regions sproutd's template script pins are fixed: static data under 1 MiB, function
-records at 1 MiB, names at 2 MiB, zero data at 4 MiB, under 65,536 functions. P3: each unit's data
-segments are laid out by content, not by creation order (which follows first use and so depends on
-the app). P3b: identical immutable byte segments in one unit share one offset, so two equal strings
-cannot swap places between apps; static arrays are excluded (they are written in place). P6: app
-modules' globals are declared, and rooted, after the shared ones.
+App units go last, in their original order, so every shared unit keeps its function-index base.
+Upstream (alpha 27) lays each unit's function records right after its data, packs the units with no
+padding and bakes every offset into the unit's C, so the shared part of the static image is one
+prefix: the shared units' data and records, then the tree-shaken function's record, then the app
+units' data and records (`dbase` of the first app unit marks the end of the prefix; `dbase` and
+`zbase` are plain locals again, read by sproutd's template script, not link symbols). The ABI
+regions are pinned: that data and record prefix plus the app's part under 2 MiB, function names at
+2 MiB, zero data at 4 MiB, under 65,536 functions. P3: each unit's data segments are laid out by
+content, not by creation order (which follows first use and so depends on the app); a static array's
+nested string and array references count by content, not by segment id. P3b: identical immutable
+byte segments in one unit share one offset, so two equal strings cannot swap places between apps;
+static arrays are excluded (they are written in place). P6: app modules' globals are declared, and
+rooted, after the shared ones.
 
 Class: ours
 Pass: patchUnitLayout (P2, P3, P3b, P6 render.js part)
 ---
- compiler/render.js | 26 ++++++++++++++++++++++----
- 1 file changed, 22 insertions(+), 4 deletions(-)
+ compiler/render.js | 43 ++++++++++++++++++++++++++++++++-----------
+ 1 file changed, 32 insertions(+), 11 deletions(-)
 
 diff --git a/compiler/render.js b/compiler/render.js
-index 72c66885e215f566e2aa9496f33caffb1c7f976d..6e4a199d1b4204548a1fed5054ac2c2683727273 100644
+index 49001e9bc46071e81baa2de5f2a9eff6bfcc6dcf..53534c531a3be73f57d202afc500b3b8cacb4258 100644
 --- a/compiler/render.js
 +++ b/compiler/render.js
 @@ -5,6 +5,7 @@ import {
@@ -39,19 +45,28 @@ index 72c66885e215f566e2aa9496f33caffb1c7f976d..6e4a199d1b4204548a1fed5054ac2c26
  
    const linkFuncs = [], fnBase = {}, linkIdx = [];
    for (const u of unitOrder) {
-@@ -389,15 +392,24 @@ export default ({ funcs, data = [], dataUnits = [], globals = [], entry = null,
-   const placeData = (bases, zero) => {
+@@ -387,11 +390,25 @@ export default ({ funcs, data = [], dataUnits = [], globals = [], entry = null,
+   const zeroed = data.map(seg => !seg.staticArray && seg.every(b => b === 0));
+   let off = 16; // 0 reserved (null), small pad
+   // units packed, padding between them would grow the image
+-  const placeData = zero => {
++  // sproutboat P2: the shared units' data and records come first, then the tree-shaken record, then the app units; names pin at 2 MiB, zero data at 4 MiB
++  const dbase = {}, zbase = {};
++  const appFirst = unitOrder.find(u => appModuleIds.has(u));
++  let shakenRec = -1;
++  const placeData = (bases, zero) => {
      for (const u of unitOrder) {
-       bases[u] = off;
 -      for (let i = 0; i < data.length; i++) {
 -        if (dataUnits[i] !== u || zeroed[i] !== zero) continue;
 -        dataOffsets[i] = off;
++      if (!zero && shakenRec < 0 && u === appFirst) { shakenRec = off; off += 8; }
++      bases[u] = off;
 +      // sproutboat P3: a unit's segments by content, not by creation order (which follows first use, and so the app)
 +      const ids = [];
 +      for (let i = 0; i < data.length; i++) if (dataUnits[i] === u && zeroed[i] === zero) ids.push(i);
 +      const keys = new Map();
 +      let prevKey = null, prevOff = 0;
-+      const key = i => { if (!keys.has(i)) { const seg = data[i]; keys.set(i, seg.staticArray ? 'A' + JSON.stringify(seg.staticArray.map(it => it.str !== undefined ? ['s', key(it.str)] : it)) : 'B' + Array.from(seg, b => String.fromCharCode(b)).join('')); } return keys.get(i); };
++      const key = i => { if (!keys.has(i)) { const seg = data[i]; keys.set(i, seg.staticArray ? 'A' + JSON.stringify(seg.staticArray.map(it => it.str !== undefined ? ['s', key(it.str), it.jvType] : it.arr !== undefined ? ['a', key(it.arr)] : it)) : 'B' + Array.from(seg, b => String.fromCharCode(b)).join('')); } return keys.get(i); };
 +      if (!zero) ids.sort((x, y) => key(x) < key(y) ? -1 : key(x) > key(y) ? 1 : 0);
 +      for (const i of ids) {
 +        // P3b: identical immutable byte segments (string literals) share one offset, so equal-content ties cannot swap
@@ -59,16 +74,23 @@ index 72c66885e215f566e2aa9496f33caffb1c7f976d..6e4a199d1b4204548a1fed5054ac2c26
 +        dataOffsets[i] = off; prevKey = zero ? null : key(i); prevOff = off;
          off += align8(data[i].length);
        }
+       if (!zero) for (let i = fnBase[u], n = funcsByUnit.get(u)?.length ?? 0; n > 0; i++, n--) {
+@@ -400,10 +417,10 @@ export default ({ funcs, data = [], dataUnits = [], globals = [], entry = null,
+       }
      }
    };
-   placeData(dbase, false);
--  const fnrecBase = off;
-+  if (off >= 1048576) throw new Error('static data exceeds module ABI region');
-+  const fnrecBase = 1048576; off = fnrecBase;
-   off += linkFuncs.length * 8;
+-  placeData(false);
+-  // tree-shaken funcs' record, its index traps
+-  const shakenRec = off;
+-  off += 8;
++  placeData(dbase, false);
++  // the tree-shaken record sits at the end of the shared units when no app unit exists
++  if (shakenRec < 0) { shakenRec = off; off += 8; }
++  if (off >= 2097152) throw new Error('static data exceeds module ABI region');
    const builtinName = name => {
      const accessor = name.match(/\$([gs]et)$/)?.[1];
-@@ -409,6 +421,8 @@ export default ({ funcs, data = [], dataUnits = [], globals = [], entry = null,
+     if (accessor) name = name.slice(0, -4);
+@@ -414,6 +431,8 @@ export default ({ funcs, data = [], dataUnits = [], globals = [], entry = null,
      return accessor ? `${accessor} ${name}` : name;
    };
  
@@ -77,16 +99,20 @@ index 72c66885e215f566e2aa9496f33caffb1c7f976d..6e4a199d1b4204548a1fed5054ac2c26
    // empty names reuse offset 0 (0-length bytestring in the null region)
    const fnNameSegs = [];
    const fnNameOff = [];
-@@ -422,6 +436,8 @@ export default ({ funcs, data = [], dataUnits = [], globals = [], entry = null,
+@@ -431,9 +450,9 @@ export default ({ funcs, data = [], dataUnits = [], globals = [], entry = null,
      off += align8(bytes.length);
    }
    const imageEnd = off;
+-  // split: zero segments start on a megabyte so their offsets rarely move
+-  if (split) off = (off + 0xfffff) & ~0xfffff;
+-  placeData(true);
 +  if (off >= 4194304) throw new Error('function names exceed module ABI region');
 +  off = 4194304;
-   placeData(zbase, true);
++  placeData(zbase, true);
    const staticEnd = off;
  
-@@ -1641,6 +1657,8 @@ export default ({ funcs, data = [], dataUnits = [], globals = [], entry = null,
+   // per-unit output and what it references (externs and prototypes in split mode)
+@@ -1649,6 +1668,8 @@ export default ({ funcs, data = [], dataUnits = [], globals = [], entry = null,
    }
  
    // module globals (top-level JS bindings)

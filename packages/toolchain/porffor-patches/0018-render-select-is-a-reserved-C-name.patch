@@ -15,7 +15,7 @@ Upstream: https://github.com/CanadaHonk/porffor/issues/462
  1 file changed, 1 insertion(+)
 
 diff --git a/compiler/render.js b/compiler/render.js
-index 043247e5c552e654c07cc93910d69f5546b267aa..23647fa8289b9837fdd4b3b4d84f3901f9006a97 100644
+index 5a63f99ecaf0cdccc97b4ff9547430d855c0ab6c..daf884e60bc2249751f48df49dd63132d5f57c9e 100644
 --- a/compiler/render.js
 +++ b/compiler/render.js
 @@ -35,6 +35,7 @@ const BIN_PREC = {

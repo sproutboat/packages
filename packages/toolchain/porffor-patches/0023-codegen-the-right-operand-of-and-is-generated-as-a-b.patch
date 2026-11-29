@@ -18,10 +18,10 @@ Upstream: https://github.com/CanadaHonk/porffor/issues/456
  1 file changed, 3 insertions(+)
 
 diff --git a/compiler/codegen.js b/compiler/codegen.js
-index bf0c701df9615245c5450cc86004f00d1d4c7cc9..0787f7e12caaebbbb0b8c83254b987635134d5ee 100644
+index 47fcbf6faa3dd6380d160f84b248e8ff3747b863..bc7c87d33afe3039e06132d95965647b6541b542 100644
 --- a/compiler/codegen.js
 +++ b/compiler/codegen.js
-@@ -1617,8 +1617,11 @@ const generateLogicExp = (scope, decl, valueUnused = false) => {
+@@ -1624,8 +1624,11 @@ const generateLogicExp = (scope, decl, valueUnused = false) => {
    const check = logicalChecks[decl.operator];
    const res = tmp(scope, T.jsval, coerceValue(generate(scope, decl.left), T.jsval));
    emitIf(scope, check(scope, res, getNodeType(scope, decl.left)), () => {

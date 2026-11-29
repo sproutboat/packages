@@ -15,7 +15,7 @@ Pass: patchAppModuleIds (P6, modules.js)
  1 file changed, 7 insertions(+), 1 deletion(-)
 
 diff --git a/compiler/modules.js b/compiler/modules.js
-index cea9dee19b9048248828fe9a414685573f7c65f8..9a2b10a64e4058032054a6815d6f8c9a68d1bebd 100644
+index f14f66e2744a06e7f478137a766b9446c93d5663..8f5b9cd20d0268292519cd2280b7e701b1e95440 100644
 --- a/compiler/modules.js
 +++ b/compiler/modules.js
 @@ -245,6 +245,10 @@ const dataSource = url => {
@@ -29,7 +29,7 @@ index cea9dee19b9048248828fe9a414685573f7c65f8..9a2b10a64e4058032054a6815d6f8c9a
  export const isEsmSource = (file, src) => {
    if (/\.m[jt]s$/.test(file) || file.startsWith('data:')) return true;
    if (/\.c[jt]s$/.test(file)) return false;
-@@ -927,6 +931,7 @@ export default (entrySource, entryFile, opts = {}) => {
+@@ -931,6 +935,7 @@ export default (entrySource, entryFile, opts = {}) => {
      source ??= file.startsWith('data:') ? dataSource(file) : (runtime && file in runtime) ? runtime[file] : fs.readFileSync(file, 'utf8');
      const rel = file.startsWith(entryDir + '/') ? file.slice(entryDir.length + 1) : file;
      mod = { file, rel, src: source, id: hashId(rel), entry, esm: true, exports: new Map(), stars: [], imports: [], deps: [], body: null, nsUsed: false };
@@ -37,7 +37,7 @@ index cea9dee19b9048248828fe9a414685573f7c65f8..9a2b10a64e4058032054a6815d6f8c9a
  
      if (kind === 'json' || kind === 'text') {
        modules.set(file, mod);
-@@ -1802,7 +1807,8 @@ export default (entrySource, entryFile, opts = {}) => {
+@@ -1822,7 +1827,8 @@ export default (entrySource, entryFile, opts = {}) => {
    if (modules.has(RUNTIME_ROOT + '/node/vm.js')) body.push({ type: 'FunctionDeclaration', id: ident('#vmcode'), params: [ ident('#key') ], async: false, generator: false, expression: false,
      body: { type: 'BlockStatement', body: [ { type: 'SwitchStatement', discriminant: ident('#key'), cases: Array.from(vmSources, ([ key, fn ]) => ({ type: 'SwitchCase', test: literal(key), consequent: [ { type: 'ReturnStatement', argument: fn } ] })) } ] } });
    // namespaces declared up front for cycles, filled after the module's last class

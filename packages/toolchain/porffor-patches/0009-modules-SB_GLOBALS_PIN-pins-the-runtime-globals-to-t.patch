@@ -19,10 +19,10 @@ Pass: patchGlobalsPin (P14)
  1 file changed, 7 insertions(+)
 
 diff --git a/compiler/modules.js b/compiler/modules.js
-index c2c6c3aa541bbb92e27e0f24f7a2724822d2d630..d2dabf37509b6dc7e595efbf638d3a6e11184a9a 100644
+index 090e538440bc9032c70e81079b921e2134d836fe..a5f61d755d0a02dc94c3e71df05254ae78eb6338 100644
 --- a/compiler/modules.js
 +++ b/compiler/modules.js
-@@ -1613,6 +1613,13 @@ export default (entrySource, entryFile, opts = {}) => {
+@@ -1617,6 +1617,13 @@ export default (entrySource, entryFile, opts = {}) => {
        // and the members of an owned object (process.stdin when the prelude owns process): the object is the prelude's
        for (const name of owned) for (const dotted of [ ...used ]) if (dotted.startsWith(name + '.')) used.delete(dotted);
      }

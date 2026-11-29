@@ -22,10 +22,10 @@ Upstream: https://github.com/CanadaHonk/porffor/issues/457
  1 file changed, 9 insertions(+)
 
 diff --git a/compiler/codegen.js b/compiler/codegen.js
-index 5384292d0718d2793be04bce04a0ae4801f68e73..bf0c701df9615245c5450cc86004f00d1d4c7cc9 100644
+index 496f47a91bc3bcd9b41e9c4402037fb0f63ef7a4..47fcbf6faa3dd6380d160f84b248e8ff3747b863 100644
 --- a/compiler/codegen.js
 +++ b/compiler/codegen.js
-@@ -5555,6 +5555,15 @@ const generateClass0 = (scope, decl) => {
+@@ -5641,6 +5641,15 @@ const generateClass0 = (scope, decl) => {
    if (classDecorators && !expr && decl._variable.scope.type === 'Program') allocVar(scope, name, true);
    if (decl._boxed) generateVarDstr(scope, 'let', decl.id, { type: 'ObjectExpression', properties: [] }, undefined, scope.topLevel);
  

@@ -17,7 +17,7 @@ Pass: patchStableNames (P5, P6 codegen.js part)
  1 file changed, 5 insertions(+), 3 deletions(-)
 
 diff --git a/compiler/codegen.js b/compiler/codegen.js
-index 5cdd4166e096065aa4ce0c630c8e0e29f5db2c9a..093d818682e9e676a3ad83439f6aeae9526a96c2 100644
+index 0196b578037dd661b363ca66ec4b4beb6f2c0324..86b8a516c4d777711be37bc9055d4dcd3b4f73a3 100644
 --- a/compiler/codegen.js
 +++ b/compiler/codegen.js
 @@ -12,7 +12,7 @@ import { BuiltinFuncs, BuiltinVars, fullPrototypes } from './builtins.js';
@@ -29,7 +29,7 @@ index 5cdd4166e096065aa4ce0c630c8e0e29f5db2c9a..093d818682e9e676a3ad83439f6aeae9
  import temporalPolyfillSource from './intl/temporal.js';
  import intlPolyfillSource from './intl/intl.js';
  import tzSource from './intl/tz.js';
-@@ -522,7 +522,7 @@ const materializeFunctionValue = (scope, func, markReferenced = true) => {
+@@ -506,7 +506,7 @@ const materializeFunctionValue = (scope, func, markReferenced = true) => {
  
  // one record per activation: shared within it, fresh next call (cache resets to undefined)
  const cachedFunctionValue = (scope, func, markReferenced = true) => {
@@ -38,7 +38,7 @@ index 5cdd4166e096065aa4ce0c630c8e0e29f5db2c9a..093d818682e9e676a3ad83439f6aeae9
    emitIf(scope, Bin('!=', T.i32, JvType(cache), Const(T.i32, TYPES.function)),
      () => assign(scope, cache, makeFunctionValue(scope, func, markReferenced)));
    return cache;
-@@ -5713,7 +5713,7 @@ const generateClass0 = (scope, decl) => {
+@@ -5799,7 +5799,7 @@ const generateClass0 = (scope, decl) => {
      // computed keys are evaluated once
      let keyNode = () => !storage && generate(func, key);
      if (computed) {
@@ -47,9 +47,9 @@ index 5cdd4166e096065aa4ce0c630c8e0e29f5db2c9a..093d818682e9e676a3ad83439f6aeae9
        allocVar(scope, keyGlobal, true);
        assign(scope, Global(keyGlobal, T.jsval), k);
        keyNode = () => Global(keyGlobal, T.jsval);
-@@ -6895,6 +6895,8 @@ export default (program, opts = {}) => {
+@@ -6982,6 +6982,8 @@ export default (program, opts = {}) => {
    // a unit's last ic chunk only needs its sites
-   for (const unit in icSites) data[icSites[unit].chunk].length = ((icSites[unit].site - 1) % 256 + 1) * 48;
+   for (const unit in icSites) data[icSites[unit].chunk].length = ((icSites[unit].site - 1) % 256 + 1) * IC_SLOT;
  
 +  // sproutboat P6: inits of app-module globals (namespace objects and the like) go after the shared ones
 +  { const isApp = n => { const s = JSON.stringify(n); return [ ...appModuleIds ].some(id => s.includes('#m' + id) || s.includes('_' + id + '_') || s.includes('_' + id + '"')); }; builtinGlobalInits = [ ...builtinGlobalInits.filter(n => !isApp(n)), ...builtinGlobalInits.filter(isApp) ]; }

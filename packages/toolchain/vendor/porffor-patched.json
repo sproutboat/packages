@@ -1,10 +1,10 @@
 {
   "upstream": {
     "repo": "https://github.com/CanadaHonk/porffor",
-    "channel": "alpha-26",
-    "tag": "alpha-26",
-    "commit": "8037e56d2b5cdb42cc57625a32766e49b63ce90b",
-    "npmVersion": "0.0.0-alpha.26"
+    "channel": "alpha-27",
+    "tag": "alpha-27",
+    "commit": "09fd45a0898e845950c883cbe124c1d7b883f96e",
+    "npmVersion": "0.0.0-alpha.27"
   },
   "series": {
     "dir": "packages/toolchain/porffor-patches",
@@ -38,16 +38,16 @@
       "0027-object-storing-an-object-with-no-toString-into-an-ar.patch",
       "0028-builtins-regenerate-compiler-builtins_precompiled.js.patch"
     ],
-    "sha256": "629b8c47f31fb937987029a8235b4143db144be97d7fa2b68c40be6ad7b9d1c6"
+    "sha256": "4b783ed7d76796c57e623fd9cd9bb89624e9821d18fa96481aabc375429dfbc3"
   },
   "tar": {
-    "sha256": "4bd97c73ff687e81a6a4adef04950f76e93de5e60c57dc228cfdea18af9ce054",
-    "bytes": 6413312
+    "sha256": "4d562794884930cd776101a392c353e7332f17295252c45b17d4b858a628bbe5",
+    "bytes": 6158848
   },
   "tarball": {
     "file": "porffor-patched.tar.gz",
-    "sha256": "c7166f9ac3ae28ea1b3cf55fa5b95f97a776b881bca228a9abdd7907f236f7a2",
-    "bytes": 1616375,
+    "sha256": "1ea16f1101f2427145463073426a73401161b80dea1d548d6e312695582a6ed4",
+    "bytes": 1563870,
     "compressor": "bun 1.4.4 gzipSync level 9"
   }
 }

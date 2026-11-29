@@ -6,7 +6,7 @@
 import manifest from "../../vendor/porffor-patched.json" with { type: "json" };
 
 /** The one supported alpha. A test checks it against the manifest. */
-export const CURRENT_ALPHA = "alpha-26";
+export const CURRENT_ALPHA = "alpha-27";
 
 export type PorfforA21Channel = typeof CURRENT_ALPHA;
 
@@ -39,15 +39,15 @@ export const PORFFOR_A21_PINS = {
   },
 } as const satisfies Readonly<Record<PorfforA21Channel, PorfforA21Pin>>;
 
-export const PORFFOR_A26_CHANNEL = PORFFOR_A21_PINS["alpha-26"].channel;
-export const PORFFOR_A26_COMMIT_FULL = PORFFOR_A21_PINS["alpha-26"].commitFull;
-export const PORFFOR_A26_COMMIT = PORFFOR_A21_PINS["alpha-26"].commit;
+export const PORFFOR_A27_CHANNEL = PORFFOR_A21_PINS["alpha-27"].channel;
+export const PORFFOR_A27_COMMIT_FULL = PORFFOR_A21_PINS["alpha-27"].commitFull;
+export const PORFFOR_A27_COMMIT = PORFFOR_A21_PINS["alpha-27"].commit;
 /** sha256 of the vendored patched tarball. */
-export const PORFFOR_A26_ARCHIVE_SHA256 = PORFFOR_A21_PINS["alpha-26"].archiveSha256;
-export const PORFFOR_A26_SERIES_SHA256 = PORFFOR_A21_PINS["alpha-26"].seriesSha256;
-export const PORFFOR_A26_NPM_VERSION = PORFFOR_A21_PINS["alpha-26"].npmVersion;
+export const PORFFOR_A27_ARCHIVE_SHA256 = PORFFOR_A21_PINS["alpha-27"].archiveSha256;
+export const PORFFOR_A27_SERIES_SHA256 = PORFFOR_A21_PINS["alpha-27"].seriesSha256;
+export const PORFFOR_A27_NPM_VERSION = PORFFOR_A21_PINS["alpha-27"].npmVersion;
 
-/** A compact identity string for a manifest / report (`alpha-26 (8037e56)`). */
+/** A compact identity string for a manifest / report (`alpha-27 (09fd45a)`). */
 export function porfforA21Version(channel: PorfforA21Channel = CURRENT_ALPHA): string {
   const p = PORFFOR_A21_PINS[channel];
   return `${p.channel} (${p.commit})`;

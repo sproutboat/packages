@@ -4,26 +4,28 @@ Date: Sun, 15 Nov 2026 00:00:00 +0000
 Subject: [PATCH] codegen: shared dispatch functions belong to the asking unit,
  named by method and arity (P8)
 
-A call or indexed read on a receiver of unknown type is routed through a small synthetic function,
-one per method and argument count, generated on first use into unit `main` as `#anonymous_1`
-(then `_1_`, `_1__`, ... in creation order). In the shared-template model that puts an app-created
-function into the common prefix: the first app to call `r.foo(x)` on an untyped `r` grows K by one
-and renames every later one, so no two apps agree on the runtime ABI. After this change the function
-belongs to the unit of the site that asked for it (one copy per unit) and is named after the method
-and argument count (`#shared_push_1`, `#shared_get`), so its symbol does not depend on creation
-order. Reads classUnit, so it follows P1.
+A call, an indexed read or write, or a `.length` on a receiver of unknown type is routed through a
+small synthetic function, one per shape (method and argument count, `o[k]`, `o[k] = v` strict and
+sloppy, `o.length`), generated on first use into unit `main` as `#anonymous_1` (then `_1_`, `_1__`,
+... in creation order). In the shared-template model that puts an app-created function into the
+common prefix: the first app to call `r.foo(x)` on an untyped `r` grows K by one and renames every
+later one, so no two apps agree on the runtime ABI. After this change the function belongs to the
+unit of the site that asked for it (one copy per unit) and is named after its shape (`#shared_push_1`,
+`#shared_get`, `#shared_set`, `#shared_set_sloppy`, `#shared_length`), so its symbol does not depend
+on creation order. `sharedFunc(src, scope, label, strict = true)` keeps upstream's strictness
+parameter and keys its cache by unit and strictness. Reads classUnit, so it follows P1.
 
 Class: ours
 Pass: patchSharedDispatchUnit (P8)
 ---
- compiler/codegen.js | 15 ++++++++++-----
- 1 file changed, 10 insertions(+), 5 deletions(-)
+ compiler/codegen.js | 20 ++++++++++++--------
+ 1 file changed, 12 insertions(+), 8 deletions(-)
 
 diff --git a/compiler/codegen.js b/compiler/codegen.js
-index b1dfcd97f6e947cd55ebdbc768d5403db02ade76..5cdd4166e096065aa4ce0c630c8e0e29f5db2c9a 100644
+index f31a31d7fb24d5f0e3b63524c1af70bbfd80443f..0196b578037dd661b363ca66ec4b4beb6f2c0324 100644
 --- a/compiler/codegen.js
 +++ b/compiler/codegen.js
-@@ -2380,7 +2380,7 @@ const generateCall = (scope, decl) => {
+@@ -2388,7 +2388,7 @@ const generateCall = (scope, decl) => {
          if (targetKnownType == null && calleeMember && !calleeMember.computed && !decl.optional && !inOptionalChain(calleeMember) && !decl._sharedDispatch && !globalThis.precompile &&
            Object.keys(protoBC).length > 1 && !decl.arguments.some(x => x?.type === 'SpreadElement')) {
            const params = decl.arguments.map((_, i) => 'a' + i);
@@ -32,36 +34,55 @@ index b1dfcd97f6e947cd55ebdbc768d5403db02ade76..5cdd4166e096065aa4ce0c630c8e0e29
            return Call(func.index, [ targetTmp, ...args.map(x => coerceValue(generate(scope, x), T.jsval)) ], func.retType);
          }
  
-@@ -2665,15 +2665,20 @@ const inOptionalChain = node => {
+@@ -2673,16 +2673,20 @@ const inOptionalChain = node => {
  
  // one function for a dispatch many sites would otherwise inline, whose own body takes the inline path
  let sharedFuncs;
--const sharedFunc = src => {
--  if (sharedFuncs.has(src)) return sharedFuncs.get(src);
+-const sharedFunc = (src, strict = true) => {
+-  const cacheKey = strict ? src : '#sloppy:' + src;
+-  if (sharedFuncs.has(cacheKey)) return sharedFuncs.get(cacheKey);
 +// sproutboat P8: shared dispatch functions belong to the asking unit, named by method and arity
-+const sharedFunc = (src, scope, label) => {
++const sharedFunc = (src, scope, label, strict = true) => {
 +  const unit = scope?.internal ? 'builtins' : scope?.unit ?? classUnit ?? 'main';
-+  const key = unit + '\0' + src;
++  const key = unit + '\0' + (strict ? src : '#sloppy:' + src);
 +  if (sharedFuncs.has(key)) return sharedFuncs.get(key);
    const fn = semantic(parse(src)).body[0].expression;
    fn.body._sharedDispatch = true;
-   fn.strict = true;
+   fn.strict = strict;
    fn._noClosureEnv = true;
 +  fn.id = { type: 'Identifier', name: '#shared_' + label.replace(/[^A-Za-z0-9_]/g, c => '_' + c.charCodeAt(0).toString(16)) };
 +  if (unit !== 'main') fn._unit = unit;
    const [ func ] = generateFunc({}, fn, true);
    func.generate();
--  sharedFuncs.set(src, func);
+-  sharedFuncs.set(cacheKey, func);
 +  sharedFuncs.set(key, func);
    return func;
  };
  
-@@ -5336,7 +5341,7 @@ const generateMember = (scope, decl, objValue = null) => {
-     [ [ TYPES.string, TYPES.bytestring ], () => builtinCall(scope, '__Porffor_string_get', [ obj, prop ]) ],
-     // unknown receivers share the rest
-     ...(known == null && !globalThis.precompile && !Prefs.d && !decl._sharedDispatch ? [ [ 'default', () => {
--      const func = sharedFunc('((o, k) => o[k])');
-+      const func = sharedFunc('((o, k) => o[k])', scope, 'get');
-       return Call(func.index, [ obj, coerceValue(prop, T.jsval) ], func.retType);
-     } ] ] : [
-       // unknown receivers inline only Uint8Array (Buffer), other typed arrays share one call
+@@ -3726,7 +3730,7 @@ const generateAssign = (scope, decl, valueUnused = false) => {
+     // unknown receivers outside loops share one dispatch
+     if (op === '=' && decl.left.computed && objectKnown == null && objectKnownValue !== null && (propertyKnown == null || propertyKnown === TYPES.number) &&
+       !scope.loops && !globalThis.precompile && !Prefs.d && !decl._sharedDispatch) {
+-      const func = sharedFunc('((o, k, v) => o[k] = v)', !!scope.strict);
++      const func = sharedFunc('((o, k, v) => o[k] = v)', scope, scope.strict ? 'set' : 'set_sloppy', !!scope.strict);
+       const res = Call(func.index, [ coerceValue(obj, T.jsval), coerceValue(prop, T.jsval), coerceValue(simpleValue, T.jsval) ], func.retType);
+       if (valueUnused) {
+         exprStmt(scope, res);
+@@ -5391,7 +5395,7 @@ const generateMember = (scope, decl, objValue = null) => {
+ 
+     const res = tmp(scope, T.jsval);
+     // arrays inline, the rest through one shared dispatch
+-    const shared = !globalThis.precompile && !Prefs.d && !decl._sharedDispatch ? sharedFunc('((o) => o.length)') : null;
++    const shared = !globalThis.precompile && !Prefs.d && !decl._sharedDispatch ? sharedFunc('((o) => o.length)', scope, 'length') : null;
+     emitIf(scope, Bin('==', T.i32, JvType(obj), Const(T.i32, TYPES.array)),
+       () => assign(scope, res, arrayLengthVal()),
+       () => shared ? assign(scope, res, Call(shared.index, [ coerceValue(obj, T.jsval) ], shared.retType))
+@@ -5426,7 +5430,7 @@ const generateMember = (scope, decl, objValue = null) => {
+ 
+   // unknown receivers share one dispatch, loops keep array and string reads inline
+   if (decl.computed && known == null && (propertyKnown == null || propertyKnown === TYPES.number) && !globalThis.precompile && !Prefs.d && !decl._sharedDispatch) {
+-    const func = sharedFunc('((o, k) => o[k])');
++    const func = sharedFunc('((o, k) => o[k])', scope, 'get');
+     if (!scope.loops) return Call(func.index, [ obj, coerceValue(prop, T.jsval) ], func.retType);
+ 
+     const o = reuse(scope, coerceValue(obj, T.jsval)), k = reuse(scope, coerceValue(prop, T.jsval));

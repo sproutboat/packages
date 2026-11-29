@@ -17,10 +17,10 @@ Pass: patchPreludeOwnedGlobals (P4)
  1 file changed, 16 insertions(+)
 
 diff --git a/compiler/modules.js b/compiler/modules.js
-index 9a2b10a64e4058032054a6815d6f8c9a68d1bebd..c2c6c3aa541bbb92e27e0f24f7a2724822d2d630 100644
+index 8f5b9cd20d0268292519cd2280b7e701b1e95440..090e538440bc9032c70e81079b921e2134d836fe 100644
 --- a/compiler/modules.js
 +++ b/compiler/modules.js
-@@ -1597,6 +1597,22 @@ export default (entrySource, entryFile, opts = {}) => {
+@@ -1601,6 +1601,22 @@ export default (entrySource, entryFile, opts = {}) => {
      const names = new Set(Object.keys(globals)), used = new Set();
      for (const mod of modules.values()) if (!mod.file.startsWith(RUNTIME_ROOT)) usedNames(mod.body, names, used);
      usedNames([ ...vmSources.values() ], names, used);

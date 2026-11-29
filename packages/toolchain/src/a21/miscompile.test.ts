@@ -6,7 +6,7 @@ import { extractPatchedTree } from "./patched-tree";
 // Three miscompiles the control-plane spike found on Porffor alpha 22 (postgres.js and drizzle-orm
 // run into all three; still there on alpha 23 to 26, the stock repros fail on all three). Each program is
 // compiled to a native binary with the shipped patched tree.
-for (const channel of ["alpha-26"] as const) {
+for (const channel of ["alpha-27"] as const) {
   describe(channel, () => {
     let root = "";
     let work = "";
