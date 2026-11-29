@@ -1537,6 +1537,9 @@ function __sbHttpAsyncEnabled() {
 }
 
 // The embedded transport hashes large digests on a pool; through the broker they stay inline.
+function __sbHashWorthIt() {
+  return false;
+}
 function __sbHashSubmit() {
   return false;
 }

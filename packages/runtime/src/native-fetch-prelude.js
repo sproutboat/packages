@@ -4301,15 +4301,15 @@ const __SB_SUBTLE_DATE = "2026-11-06";
 function __sbSubtleOn() {
   return __sbCompatDate() >= __SB_SUBTLE_DATE;
 }
-// From this date a digest or HMAC of at least __SB_HASH_OFFLOAD_BYTES bytes hashes on the host's hash pool and the call
+// From this date a digest or HMAC big enough to beat the hand-off (__sbHashWorthIt) hashes on the host's hash pool and the call
 // settles from the event loop, so other requests run meanwhile. Smaller inputs, and a host without a loop, hash inline.
 const __SB_HASH_OFFLOAD_DATE = "2026-11-29";
-const __SB_HASH_OFFLOAD_BYTES = 16384;
+const __SB_HASH_OFFLOAD_FLOOR = 16384;
 function __sbHashInline(kind, bits, key, bytes) {
   return kind === "1" ? __sbHmacRaw(bits, key, bytes) : __sbDigestRaw(bits, bytes);
 }
 function __sbHashAsync(kind, bits, key, bytes) {
-  if (bytes.length < __SB_HASH_OFFLOAD_BYTES || __sbCompatDate() < __SB_HASH_OFFLOAD_DATE) return __sbHashInline(kind, bits, key, bytes);
+  if (bytes.length < __SB_HASH_OFFLOAD_FLOOR || __sbCompatDate() < __SB_HASH_OFFLOAD_DATE || !__sbHashWorthIt(bytes)) return __sbHashInline(kind, bits, key, bytes);
   return new Promise((resolve) => {
     const id = __sbSetTimeout(() => resolve(__sbHashResult(id)), 2147483647);
     if (!__sbHashSubmit(id, kind + bits, key, bytes)) {
@@ -5708,6 +5708,13 @@ static size_t sb_hmac(int algo, const unsigned char* key, size_t klen,
   return dl;
 }
 
+// The input size from which the hash pool beats hashing inline: a hand-off costs about 35 us of CPU, so a CPU with SHA-NI needs more.
+size_t sb_hash_min_bytes(void) {
+#if defined(__x86_64__) && !defined(SB_SHA256_NO_NI)
+  if (sb_has_sha_ni()) return 131072;
+#endif
+  return 32768;
+}
 // The hash pool's entry point (sb_hash_submit in the embedded transport): kind 0 digest, 1 HMAC. Returns the output length.
 size_t sb_hash_oneshot(int kind, int algo, const unsigned char* key, size_t key_len,
                        const unsigned char* msg, size_t msg_len, unsigned char* out) {

@@ -4666,6 +4666,12 @@ size_t sb_hash_oneshot(int kind, int algo, const unsigned char* key, size_t key_
                        const unsigned char* msg, size_t msg_len, unsigned char* out);
 #define SB_HASH_THREADS 3
 #define SB_HASH_PENDING_MAX (8u << 20)
+// The copies waiting for the pool stay under an sixteenth of the worker's memory limit (SB_MEMORY_LIMIT), up to SB_HASH_PENDING_MAX.
+static size_t sb_hash_pending_cap(void) {
+  const char* limit = getenv("SB_MEMORY_LIMIT");
+  size_t cap = limit && *limit ? (size_t)strtoull(limit, 0, 10) / 16 : SB_HASH_PENDING_MAX;
+  return cap > 0 && cap < SB_HASH_PENDING_MAX ? cap : SB_HASH_PENDING_MAX;
+}
 #define SB_HASH_LINGER_MS 300
 static pthread_cond_t sb_hash_cv = PTHREAD_COND_INITIALIZER;
 static sb_async_job *sb_hash_queue = 0, *sb_hash_queue_tail = 0;
@@ -4722,7 +4728,7 @@ int sb_hash_submit(u32 id, int kind, int algo, const unsigned char* key, size_t 
   j->id = id; j->hash_kind = kind; j->hash_algo = algo;
   j->hash_key = k; j->hash_key_len = key_len; j->hash_msg = m; j->hash_msg_len = msg_len;
   pthread_mutex_lock(&sb_async_lock);
-  if (sb_hash_pending + msg_len > SB_HASH_PENDING_MAX) {
+  if (sb_hash_pending + msg_len > sb_hash_pending_cap()) {
     pthread_mutex_unlock(&sb_async_lock);
     free(j); free(m); free(k);
     return 0;
@@ -6219,6 +6225,24 @@ function __sbHttpAsyncResult(asyncId) {
     const char* sb_async_reply(u32);
     const char* __r = asyncId.type == 1 ? sb_async_reply((u32)asyncId.val) : 0;
     if (__r) res = porf_box((f64)porf_native_fetch_alloc_bytestring(__r, strlen(__r)), 195);
+  `;
+  return res;
+}
+
+// Whether this input is worth the pool: the host runs a loop, the app may use more than one core (SB_CPU_PERCENT), and the
+// input is past the hand-off's break-even.
+// oxlint-disable-next-line no-unused-vars -- read inside the RawC block below, not by JS.
+function __sbHashWorthIt(bytes) {
+  let res = false;
+  // oxlint-disable-next-line no-unused-expressions -- Porffor.c`...` is inline C the compiler consumes, not a JS expression.
+  Porffor.c`
+    int sb_async_enabled(void);
+    size_t sb_hash_min_bytes(void);
+    const char* __wd = 0; size_t __wl = 0;
+    const char* __cp = getenv("SB_CPU_PERCENT");
+    if (porf_native_fetch_read_raw_bytes(bytes, &__wd, &__wl) == 0 && sb_async_enabled() && (!__cp || !*__cp || atol(__cp) > 100) &&
+        __wl >= sb_hash_min_bytes())
+      res = porf_box(1, 2);
   `;
   return res;
 }
