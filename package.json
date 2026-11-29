@@ -55,6 +55,7 @@
     "test:native-bodies": "bun packages/runtime/test/native-bodies.ts",
     "test:native-streaming": "bun packages/runtime/test/native-streaming.ts",
     "test:native-service-bindings": "bun packages/runtime/test/native-service-bindings.ts",
+    "test:native-fetch-abort": "bun packages/runtime/test/native-fetch-abort.ts",
     "test:native-fetch-request": "bun packages/runtime/test/native-fetch-request.ts",
     "test:native-ltx": "bun packages/runtime/test/native-ltx.ts",
     "test:native-storage-s1": "bun packages/runtime/test/native-storage-s1.ts",

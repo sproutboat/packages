@@ -442,6 +442,8 @@ test("async fetch: requests run on threads and come back through the host", () =
       `#include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
+#include <signal.h>
+#include <sys/socket.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -499,6 +501,120 @@ int main(void) {
     // 16 requests of 200 ms on 8 threads: two rounds, not sixteen.
     expect(lines.slice(0, 16).sort()).toEqual(Array.from({ length: 16 }, (_, i) => `${i + 1} h/${i + 1} body`).sort());
     expect(lines.slice(16)).toEqual(["elapsed overlapped", "outside a callback nothing"]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("async fetch: cancelling a request frees its thread, shuts its socket and never starts a queued one", () => {
+  const source = readFileSync(transportFile, "utf8");
+  const block = source.slice(source.indexOf("// ASYNC:BEGIN"), source.indexOf("// ASYNC:END"));
+  const dir = mkdtempSync(join(tmpdir(), "sb-async-cancel-"));
+  try {
+    // Stand-in client: host "read" holds a socket it registers (sb_job_fd) and blocks reading it, as the real client waits for a response; "late" connects
+    // only after 200 ms (a cancel in the meantime must still stop it the moment the socket exists); "busy" holds its thread for 300 ms and has no socket.
+    writeFileSync(
+      join(dir, "check.c"),
+      `#include <errno.h>
+#include <fcntl.h>
+#include <poll.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/socket.h>
+#include <time.h>
+#include <unistd.h>
+#include <pthread.h>
+typedef unsigned int u32;
+static void sb_init_anchors(void) {}
+static char* sb_error_json(const char* a, const char* b) { char* s = malloc(256); snprintf(s, 256, "%s%s", a, b); return s; }
+static void sb_job_fd(int fd);
+static void sb_job_close(int fd);
+static int started = 0;
+static pthread_mutex_t seen = PTHREAD_MUTEX_INITIALIZER;
+static char* sb_http_request(const char* host, int port, const char* path, const char* method,
+                             const char* headers, const char* body, size_t body_len, int tls) {
+  (void)port; (void)path; (void)method; (void)headers; (void)body; (void)body_len; (void)tls;
+  pthread_mutex_lock(&seen); started++; pthread_mutex_unlock(&seen);
+  if (!strcmp(host, "busy")) { usleep(300000); return strdup("busy done"); }
+  if (!strcmp(host, "late")) usleep(200000);
+  int pair[2];
+  if (socketpair(AF_UNIX, SOCK_STREAM, 0, pair) != 0) return strdup("no socketpair");
+  sb_job_fd(pair[0]);
+  char c;
+  long n = read(pair[0], &c, 1);   // blocks until the peer writes or the socket is shut down
+  sb_job_close(pair[0]);
+  close(pair[1]);
+  return strdup(n == 0 ? "eof" : "data");
+}
+static int fired = 0;
+static char replies[16][64];
+void porf_native_fetch_timer_clear(u32 id) { (void)id; }
+const char* sb_async_reply(u32 id);
+void porf_native_fetch_fire_timer(u32 id) { snprintf(replies[id], sizeof(replies[id]), "%s", sb_async_reply(id)); fired++; }
+static char* copy(const char* s) { return strdup(s); }
+${block}
+static long ms_since(struct timespec a) { struct timespec b; clock_gettime(CLOCK_MONOTONIC, &b); return (b.tv_sec - a.tv_sec) * 1000 + (b.tv_nsec - a.tv_nsec) / 1000000; }
+static void wait_fired(int fd, int n) { while (fired < n) { struct pollfd p = { fd, POLLIN, 0 }; poll(&p, 1, 5000); sb_async_drain(); } }
+static void submit(u32 id, const char* host) { sb_async_submit(id, 80, 0, copy(host), copy("/"), copy("GET"), copy(""), copy(""), 0); }
+int main(void) {
+  int fd = sb_async_enable();
+  if (fd < 0) return 1;
+  struct timespec t0;
+  clock_gettime(CLOCK_MONOTONIC, &t0);
+  // A cancel of an id nobody runs is nothing.
+  sb_async_cancel(99);
+  // 1: running, blocked on its socket.
+  submit(1, "read");
+  usleep(100000);
+  sb_async_cancel(1);
+  wait_fired(fd, 1);
+  printf("running %s %s\\n", replies[1], ms_since(t0) < 1000 ? "prompt" : "slow");
+  // 2: cancelled before its socket exists.
+  clock_gettime(CLOCK_MONOTONIC, &t0);
+  submit(2, "late");
+  usleep(50000);
+  sb_async_cancel(2);
+  wait_fired(fd, 2);
+  printf("late %s %s\\n", replies[2], ms_since(t0) < 1000 ? "prompt" : "slow");
+  // 3: nine requests for eight threads; the ninth waits in the queue, is cancelled there and its request never runs.
+  int before = started;
+  for (u32 i = 3; i <= 10; i++) submit(i, "busy");
+  submit(11, "busy");
+  sb_async_cancel(11);
+  wait_fired(fd, 2 + 9);
+  printf("queued started %d replies %s\\n", started - before, replies[11]);
+  // 4: a finished request and a repeated cancel are nothing; the thread keeps serving.
+  sb_async_cancel(3);
+  sb_async_cancel(3);
+  submit(12, "busy");
+  wait_fired(fd, 2 + 9 + 1);
+  printf("after %s\\n", replies[12]);
+  return 0;
+}
+`,
+    );
+    const cc = Bun.spawnSync([
+      "cc",
+      "-Wall",
+      "-Werror",
+      "-Wno-unused-function",
+      "-pthread",
+      "-o",
+      join(dir, "check"),
+      join(dir, "check.c"),
+    ]);
+    expect(cc.stderr.toString()).toBe("");
+    const out = Bun.spawnSync([join(dir, "check")], { stdout: "pipe", stderr: "pipe" });
+    expect(out.stderr.toString()).toBe("");
+    expect(out.exitCode).toBe(0);
+    expect(out.stdout.toString().trimEnd().split("\n")).toEqual([
+      "running eof prompt",
+      "late eof prompt",
+      "queued started 8 replies aborted: busy",
+      "after busy done",
+    ]);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

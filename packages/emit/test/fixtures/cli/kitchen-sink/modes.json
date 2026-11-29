@@ -6,10 +6,10 @@
     "preludeSha256": "af0c6d02eab5fde87d087ee5351394002895226416eca3857767bedf351b3409"
   },
   "cloud": {
-    "sha256": "8183bc541f0fbade12d17acdb0c799152289feb6ef5f2a9a72f8ab75dff4d53d",
-    "canonicalSha256": "1161db15ea200b65c1703cc9021dd24e0c6d7ff77759c7c95f5c84049ea67bcb",
-    "bytes": 1203249,
-    "preludeSha256": "c419d5bd6acfa942aa2459bcf94757488591122714b7bd83cc9be615a7920762",
+    "sha256": "e8ce7c4507c2cf218487a58be0c98ce78834ef9c37b8e29e0a19a5486dd5fa80",
+    "canonicalSha256": "59f33f9425cce486c0a67ef432fca0e0047913d547997677a5536e3c494a96b2",
+    "bytes": 1206368,
+    "preludeSha256": "306442c045ef07a6b9c8f68504b25b2ca04be2bb560bf89f57b752d433258d69",
     "assetBake": true
   }
 }
