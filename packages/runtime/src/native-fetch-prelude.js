@@ -4301,6 +4301,31 @@ const __SB_SUBTLE_DATE = "2026-11-06";
 function __sbSubtleOn() {
   return __sbCompatDate() >= __SB_SUBTLE_DATE;
 }
+// From this date a digest or HMAC of at least __SB_HASH_OFFLOAD_BYTES bytes hashes on the host's hash pool and the call
+// settles from the event loop, so other requests run meanwhile. Smaller inputs, and a host without a loop, hash inline.
+const __SB_HASH_OFFLOAD_DATE = "2026-11-29";
+const __SB_HASH_OFFLOAD_BYTES = 16384;
+function __sbHashInline(kind, bits, key, bytes) {
+  return kind === "1" ? __sbHmacRaw(bits, key, bytes) : __sbDigestRaw(bits, bytes);
+}
+function __sbHashAsync(kind, bits, key, bytes) {
+  if (bytes.length < __SB_HASH_OFFLOAD_BYTES || __sbCompatDate() < __SB_HASH_OFFLOAD_DATE) return __sbHashInline(kind, bits, key, bytes);
+  return new Promise((resolve) => {
+    const id = __sbSetTimeout(() => resolve(__sbHashResult(id)), 2147483647);
+    if (!__sbHashSubmit(id, kind + bits, key, bytes)) {
+      __sbClearTimeout(id);
+      resolve(__sbHashInline(kind, bits, key, bytes));
+    }
+  });
+}
+function __sbScDigestDone(out) {
+  if (!out) throw __sbScErr("OperationError", "Digest failed.");
+  return __sbBufFrom(out);
+}
+function __sbScMacDone(out) {
+  if (!out) throw __sbScErr("OperationError", "HMAC signing failed.");
+  return __sbBufFrom(out);
+}
 // Operation codes: keep in step with SBC_OP_* in subtle/subtle.c.
 const __SBC_PKCS1_SIGN = "1";
 const __SBC_PKCS1_VERIFY = "2";
@@ -4970,9 +4995,8 @@ function __sbScSign(algorithm, key, data) {
   __sbScCheckUse(key, "sign", name);
   const bytes = __sbScBytes(data, "sign", 3);
   if (name === "HMAC") {
-    const out = __sbHmacRaw(__sbScHmacBits(key), key.__sbM, bytes);
-    if (!out) throw __sbScErr("OperationError", "HMAC signing failed.");
-    return __sbBufFrom(out);
+    const out = __sbHashAsync("1", __sbScHmacBits(key), key.__sbM, bytes);
+    return out instanceof Promise ? out.then(__sbScMacDone) : __sbScMacDone(out);
   }
   if (name === "RSASSA-PKCS1-v1_5") return __sbBufFrom(__sbScCall(__SBC_PKCS1_SIGN, __sbScKeyHash(key), key.__sbM, bytes, ""));
   if (name === "RSA-PSS") return __sbBufFrom(__sbScCall(__SBC_PSS_SIGN, __sbScKeyHash(key) + "," + __sbScSalt(algorithm), key.__sbM, bytes, ""));
@@ -4988,8 +5012,8 @@ function __sbScVerify(algorithm, key, signature, data) {
   const sig = __sbScBytes(signature, "verify", 3);
   const bytes = __sbScBytes(data, "verify", 4);
   if (name === "HMAC") {
-    const mac = __sbHmacRaw(__sbScHmacBits(key), key.__sbM, bytes);
-    return !!mac && __sbEqCt(mac, sig);
+    const mac = __sbHashAsync("1", __sbScHmacBits(key), key.__sbM, bytes);
+    return mac instanceof Promise ? mac.then((m) => !!m && __sbEqCt(m, sig)) : !!mac && __sbEqCt(mac, sig);
   }
   let out = "";
   if (name === "RSASSA-PKCS1-v1_5") out = __sbScCall(__SBC_PKCS1_VERIFY, __sbScKeyHash(key), key.__sbM, sig, bytes);
@@ -5153,9 +5177,8 @@ const __sbSubtleNext = {
     const exact = String((algorithm && algorithm.name) || algorithm).toUpperCase();
     const bits = exact === "SHA-1" || exact === "SHA-256" || exact === "SHA-384" || exact === "SHA-512" || exact === "MD5" ? __sbHashBits(exact) : "";
     if (!bits) throw __sbScErr("NotSupportedError", "Unrecognized or unimplemented digest algorithm requested.");
-    const out = __sbDigestRaw(bits, __sbScBytes(data, "digest", 2));
-    if (!out) throw __sbScErr("OperationError", "Digest failed.");
-    return __sbBufFrom(out);
+    const out = __sbHashAsync("0", bits, "", __sbScBytes(data, "digest", 2));
+    return out instanceof Promise ? out.then(__sbScDigestDone) : __sbScDigestDone(out);
   },
   async importKey(format, keyData, algorithm, extractable, usages) {
     return __sbScImport(format, keyData, algorithm, !!extractable, usages);
@@ -5683,6 +5706,12 @@ static size_t sb_hmac(int algo, const unsigned char* key, size_t klen,
     sb_sha512_update(&o, opad, bs); sb_sha512_update(&o, inner, dl); sb_sha512_final(&o, out, is384);
   }
   return dl;
+}
+
+// The hash pool's entry point (sb_hash_submit in the embedded transport): kind 0 digest, 1 HMAC. Returns the output length.
+size_t sb_hash_oneshot(int kind, int algo, const unsigned char* key, size_t key_len,
+                       const unsigned char* msg, size_t msg_len, unsigned char* out) {
+  return kind == 1 ? sb_hmac(algo, key, key_len, msg, msg_len, out) : sb_digest(algo, msg, msg_len, out);
 }
 
 // --- #153: scrypt (RFC 7914), for verifying pre-existing password hashes ----

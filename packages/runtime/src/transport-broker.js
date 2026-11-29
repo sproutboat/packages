@@ -1536,6 +1536,14 @@ function __sbHttpAsyncEnabled() {
   return res;
 }
 
+// The embedded transport hashes large digests on a pool; through the broker they stay inline.
+function __sbHashSubmit() {
+  return false;
+}
+function __sbHashResult() {
+  return "";
+}
+
 // The reply JSON of the async exchange now firing its callback, or "".
 // oxlint-disable-next-line no-unused-vars -- read inside the RawC block below, not by JS.
 function __sbHttpAsyncResult(asyncId) {

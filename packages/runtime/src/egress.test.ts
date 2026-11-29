@@ -458,6 +458,11 @@ static char* sb_http_request(const char* host, int port, const char* path, const
   char* s = malloc(256); snprintf(s, 256, "%s%s %s", host, path, body); return s;
 }
 static int fired = 0;
+size_t sb_hash_oneshot(int kind, int algo, const unsigned char* key, size_t key_len,
+                       const unsigned char* msg, size_t msg_len, unsigned char* out) {
+  (void)kind; (void)algo; (void)key; (void)key_len; (void)msg; (void)msg_len; (void)out;
+  return 0;
+}
 void porf_native_fetch_timer_clear(u32 id) { (void)id; }
 const char* sb_async_reply(u32 id);
 void porf_native_fetch_fire_timer(u32 id) { printf("%u %s\\n", id, sb_async_reply(id)); fired++; }

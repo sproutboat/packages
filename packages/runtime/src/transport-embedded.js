@@ -4555,6 +4555,11 @@ typedef struct sb_async_job {
   int port, tls;
   char *host, *path, *method, *headers, *body, *out;
   size_t body_len;
+  // Hash jobs (sb_hash_submit): kind 0 digest, 1 HMAC; the key and message are private copies.
+  int hash_kind, hash_algo;
+  unsigned char *hash_key, *hash_msg;
+  size_t hash_key_len, hash_msg_len, hash_out_len;
+  unsigned char hash_out[64];
 } sb_async_job;
 // sproutd runs one host per sprout among hundreds, so a few threads each; a standalone binary is the
 // only process of its app, and workerd lets one request hold 50 subrequests.
@@ -4581,7 +4586,8 @@ int sb_async_enabled(void) { return sb_async_pipe[0] >= 0 || sb_wsc_waker != 0; 
 // Only the pipe host (sproutd) has always answered fetch() with a promise; see __sbAsyncAtAnyDate.
 int sb_async_piped(void) { return sb_async_pipe[0] >= 0; }
 static void sb_async_free(sb_async_job* j) {
-  free(j->host); free(j->path); free(j->method); free(j->headers); free(j->body); free(j->out); free(j);
+  free(j->host); free(j->path); free(j->method); free(j->headers); free(j->body); free(j->out);
+  free(j->hash_key); free(j->hash_msg); free(j);
 }
 // Called with sb_async_lock held.
 static void sb_async_finish_locked(sb_async_job* j) {
@@ -4653,6 +4659,111 @@ void sb_async_submit(u32 id, int port, int tls, char* host, char* path, char* me
 }
 const char* sb_async_reply(u32 id) {
   return sb_async_current && sb_async_current->id == id ? sb_async_current->out : 0;
+}
+// Large crypto.subtle digests and HMACs hash on their own small pool, so they never queue behind fetch()
+// and can use several cores of an app whose cpu.max allows it. Hashing sits in sb_hash_oneshot (the SHA code).
+size_t sb_hash_oneshot(int kind, int algo, const unsigned char* key, size_t key_len,
+                       const unsigned char* msg, size_t msg_len, unsigned char* out);
+#define SB_HASH_THREADS 3
+#define SB_HASH_PENDING_MAX (8u << 20)
+#define SB_HASH_LINGER_MS 300
+static pthread_cond_t sb_hash_cv = PTHREAD_COND_INITIALIZER;
+static sb_async_job *sb_hash_queue = 0, *sb_hash_queue_tail = 0;
+static int sb_hash_threads = 0, sb_hash_idle = 0, sb_hash_queued = 0;
+static size_t sb_hash_pending = 0;
+static void sb_hash_run(sb_async_job* j) {
+  j->hash_out_len = sb_hash_oneshot(j->hash_kind, j->hash_algo, j->hash_key, j->hash_key_len,
+                                    j->hash_msg, j->hash_msg_len, j->hash_out);
+}
+// Called with sb_async_lock held; the job leaves the pending count when its input is freed.
+static void sb_hash_done_locked(sb_async_job* j) {
+  sb_hash_pending -= j->hash_msg_len;
+  free(j->hash_msg); j->hash_msg = 0;
+  free(j->hash_key); j->hash_key = 0;
+  sb_async_finish_locked(j);
+}
+static void* sb_hash_thread(void* unused) {
+  (void)unused;
+  pthread_mutex_lock(&sb_async_lock);
+  for (;;) {
+    sb_async_job* j = sb_hash_queue;
+    if (!j) {
+      struct timespec until;
+      clock_gettime(CLOCK_REALTIME, &until);
+      until.tv_nsec += (long)SB_HASH_LINGER_MS * 1000000L;
+      until.tv_sec += until.tv_nsec / 1000000000L;
+      until.tv_nsec %= 1000000000L;
+      sb_hash_idle++;
+      int waited = pthread_cond_timedwait(&sb_hash_cv, &sb_async_lock, &until);
+      sb_hash_idle--;
+      if (!sb_hash_queue && waited != 0) { sb_hash_threads--; pthread_mutex_unlock(&sb_async_lock); return 0; }
+      continue;
+    }
+    sb_hash_queue = j->next;
+    if (!sb_hash_queue) sb_hash_queue_tail = 0;
+    sb_hash_queued--;
+    pthread_mutex_unlock(&sb_async_lock);
+    sb_hash_run(j);
+    pthread_mutex_lock(&sb_async_lock);
+    sb_hash_done_locked(j);
+  }
+}
+// Queues one hash under the timer id and returns 1, or returns 0 and leaves the job to the caller (no host loop,
+// the pending bytes at their cap, no memory): the caller then hashes inline. A failed thread start hashes here.
+int sb_hash_submit(u32 id, int kind, int algo, const unsigned char* key, size_t key_len,
+                   const unsigned char* msg, size_t msg_len) {
+  if (!sb_async_enabled()) return 0;
+  sb_async_job* j = (sb_async_job*)calloc(1, sizeof(sb_async_job));
+  unsigned char* m = (unsigned char*)malloc(msg_len ? msg_len : 1);
+  unsigned char* k = (unsigned char*)malloc(key_len ? key_len : 1);
+  if (!j || !m || !k) { free(j); free(m); free(k); return 0; }
+  memcpy(m, msg, msg_len);
+  memcpy(k, key, key_len);
+  j->id = id; j->hash_kind = kind; j->hash_algo = algo;
+  j->hash_key = k; j->hash_key_len = key_len; j->hash_msg = m; j->hash_msg_len = msg_len;
+  pthread_mutex_lock(&sb_async_lock);
+  if (sb_hash_pending + msg_len > SB_HASH_PENDING_MAX) {
+    pthread_mutex_unlock(&sb_async_lock);
+    free(j); free(m); free(k);
+    return 0;
+  }
+  sb_hash_pending += msg_len;
+  j->next = 0;
+  if (sb_hash_queue_tail) sb_hash_queue_tail->next = j; else sb_hash_queue = j;
+  sb_hash_queue_tail = j;
+  sb_hash_queued++;
+  int spawn = sb_hash_queued > sb_hash_idle && sb_hash_threads < SB_HASH_THREADS;
+  if (spawn) sb_hash_threads++; else pthread_cond_signal(&sb_hash_cv);
+  pthread_mutex_unlock(&sb_async_lock);
+  if (!spawn) return 1;
+  pthread_attr_t attr;
+  pthread_attr_init(&attr);
+  pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+  pthread_attr_setstacksize(&attr, 256 * 1024);
+  pthread_t thread;
+  int failed = pthread_create(&thread, &attr, sb_hash_thread, 0);
+  pthread_attr_destroy(&attr);
+  if (!failed) return 1;
+  pthread_mutex_lock(&sb_async_lock);
+  if (--sb_hash_threads == 0) {
+    while (sb_hash_queue) {
+      sb_async_job* q = sb_hash_queue;
+      sb_hash_queue = q->next;
+      sb_hash_queued--;
+      pthread_mutex_unlock(&sb_async_lock);
+      sb_hash_run(q);
+      pthread_mutex_lock(&sb_async_lock);
+      sb_hash_done_locked(q);
+    }
+    sb_hash_queue_tail = 0;
+  }
+  pthread_mutex_unlock(&sb_async_lock);
+  return 1;
+}
+const unsigned char* sb_hash_reply(u32 id, size_t* len) {
+  if (!sb_async_current || sb_async_current->id != id) return 0;
+  *len = sb_async_current->hash_out_len;
+  return sb_async_current->hash_out;
 }
 // Set by the outbound WebSocket code below (a constructor there), which this block stands without.
 static void (*sb_wsc_drain_hook)(void) = 0;
@@ -6108,6 +6219,46 @@ function __sbHttpAsyncResult(asyncId) {
     const char* sb_async_reply(u32);
     const char* __r = asyncId.type == 1 ? sb_async_reply((u32)asyncId.val) : 0;
     if (__r) res = porf_box((f64)porf_native_fetch_alloc_bytestring(__r, strlen(__r)), 195);
+  `;
+  return res;
+}
+
+// A digest or HMAC for the host's hash pool (B18 pool, sb_hash_submit). `spec` is the kind (0 digest, 1 HMAC) then the
+// algorithm bits. False means nothing was queued: the caller hashes inline.
+// oxlint-disable-next-line no-unused-vars -- read inside the RawC block below, not by JS.
+function __sbHashSubmit(id, spec, key, data) {
+  let res = false;
+  // oxlint-disable-next-line no-unused-expressions -- Porffor.c`...` is inline C the compiler consumes, not a JS expression.
+  Porffor.c`
+    int sb_hash_submit(u32, int, int, const unsigned char*, size_t, const unsigned char*, size_t);
+    const char* __sp; size_t __spl; char* __spo = 0;
+    porf_native_fetch_read_value(spec, &__sp, &__spl, &__spo);
+    char __sb[16]; size_t __sk = __spl < 15 ? __spl : 15;
+    memcpy(__sb, __sp, __sk); __sb[__sk] = 0;
+    if (__spo) free(__spo);
+    const char* __k = 0; size_t __kl = 0;
+    const char* __d = 0; size_t __dl = 0;
+    int __kr = porf_native_fetch_read_raw_bytes(key, &__k, &__kl);
+    int __dr = porf_native_fetch_read_raw_bytes(data, &__d, &__dl);
+    const int __hmac = __sk > 1 && __sb[0] == 49;
+    if (id.type == 1 && id.val > 0 && __sk > 1 && __dr == 0 && (!__hmac || __kr == 0) &&
+        sb_hash_submit((u32)id.val, __hmac ? 1 : 0, atoi(__sb + 1),
+                       (const unsigned char*)__k, __hmac ? __kl : 0, (const unsigned char*)__d, __dl))
+      res = porf_box(1, 2);
+  `;
+  return res;
+}
+
+// The hash of the pool job now firing its callback, or "".
+// oxlint-disable-next-line no-unused-vars -- read inside the RawC block below, not by JS.
+function __sbHashResult(id) {
+  let res = "";
+  // oxlint-disable-next-line no-unused-expressions -- Porffor.c`...` is inline C the compiler consumes, not a JS expression.
+  Porffor.c`
+    const unsigned char* sb_hash_reply(u32, size_t*);
+    size_t __n = 0;
+    const unsigned char* __r = id.type == 1 ? sb_hash_reply((u32)id.val, &__n) : 0;
+    if (__r && __n) res = porf_box((f64)porf_native_fetch_alloc_bytestring((const char*)__r, __n), 195);
   `;
   return res;
 }
