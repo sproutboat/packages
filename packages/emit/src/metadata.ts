@@ -182,6 +182,7 @@ const KNOWN_FIELDS = new Set([
   "keep_bindings",
   "keep_assets",
   "migrations",
+  "exports",
   "assets",
   "triggers",
   "queue_consumers",
@@ -535,6 +536,41 @@ function validateMigrations(c: Collector, raw: Input): Migrations | undefined {
   return out;
 }
 
+/**
+ * `exports` declares a module's Durable Objects in Cloudflare's current upload (Alchemy's provider sends it, with no `migrations`). A class gets its storage on first
+ * use here whatever it says, and every class is SQLite-backed, so a valid declaration changes nothing; any other export type is refused by name.
+ */
+function validateExports(c: Collector, raw: Input): void {
+  if (raw === undefined) return;
+  const path = "metadata.exports";
+  if (!isRecord(raw)) {
+    bad(c, "metadata-invalid", `${path} must be an object`, path);
+    return;
+  }
+  for (const [name, entry] of Object.entries(raw)) {
+    const entryPath = `${path}.${name}`;
+    if (!isRecord(entry) || !isString(entry.type)) {
+      bad(c, "metadata-invalid", `${entryPath} must be an object with a type`, entryPath);
+      continue;
+    }
+    if (entry.type !== "durable-object") {
+      bad(
+        c,
+        "metadata-invalid",
+        `${entryPath} has type "${entry.type}"; only "durable-object" exports are supported`,
+        entryPath,
+      );
+      continue;
+    }
+    if (entry.storage !== undefined && entry.storage !== "sqlite" && entry.storage !== "kv")
+      bad(c, "metadata-invalid", `${entryPath}.storage must be "sqlite" or "kv"`, `${entryPath}.storage`);
+  }
+  if (Object.keys(raw).length > 0)
+    c.warnings.push(
+      "exports: Durable Object classes are created on first use here (the declaration changes nothing; storage is always SQLite)",
+    );
+}
+
 function validateAssets(c: Collector, raw: Input): { config?: AssetsConfig } | undefined {
   if (raw === undefined) return undefined;
   if (!isRecord(raw)) {
@@ -859,6 +895,7 @@ export function validateMetadata(input: Input, options: ValidateMetadataOptions 
   if (input.keep_assets !== undefined && !isBoolean(input.keep_assets))
     bad(c, "metadata-invalid", "metadata.keep_assets must be a boolean", "metadata.keep_assets");
   const migrations = validateMigrations(c, input.migrations);
+  validateExports(c, input.exports);
   const assets = validateAssets(c, input.assets);
   const crons = validateCrons(c, input.triggers);
   const consumers = validateConsumers(c, input.queue_consumers);

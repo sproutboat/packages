@@ -57,6 +57,31 @@ describe("an Alchemy v2 Cloudflare bundle", () => {
     expect(result.region.startsWith("globalThis.__sbCompat = ")).toBe(true);
   });
 
+  test("the metadata of Alchemy 2.0.0-beta.87 (exports in place of migrations, tags, keep_assets) emits the same module", async () => {
+    // Captured from its Cloudflare provider's script upload against a local mock (2026-11-29): the Durable Objects are declared in `exports`, with no `migrations`.
+    const { migrations: _migrations, ...rest } = metadata;
+    const current = {
+      ...rest,
+      keep_assets: false,
+      tags: [
+        "alchemy:stack:AlchemyDemo",
+        "alchemy:stage:prod",
+        "alchemy:id:Api",
+        "alchemy:dos:COUNTER;ROOMS;RPCCOUNTER",
+      ],
+      exports: {
+        COUNTER: { type: "durable-object", storage: "sqlite" },
+        ROOMS: { type: "durable-object", storage: "sqlite" },
+        RPCCOUNTER: { type: "durable-object", storage: "sqlite" },
+      },
+    };
+    const before = await emitForCloud({ modules, metadata }, { name: "alchemy-demo", validation });
+    const result = await emitForCloud({ modules, metadata: current }, { name: "alchemy-demo", validation });
+    expect(result.region).toBe(before.region);
+    expect(result.metadata.migrations).toBeUndefined();
+    expect(result.warnings.join("\n")).toContain("exports: Durable Object classes are created on first use");
+  });
+
   test("the same bundle is refused by name when a piece of the upload is wrong", async () => {
     const wrong = async (patch: JsonObject, reason: string) => {
       const refused = emitForCloud({ modules, metadata: { ...metadata, ...patch } }, { name: "x", validation });

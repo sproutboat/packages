@@ -31,6 +31,14 @@
     "keep_bindings": { "type": "array", "items": { "enum": ["secret_text", "secret_key"] } },
     "keep_assets": { "type": "boolean" },
     "migrations": { "$ref": "#/$defs/migrations" },
+    "exports": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["type"],
+        "properties": { "type": { "const": "durable-object" }, "storage": { "enum": ["sqlite", "kv"] } }
+      }
+    },
     "assets": {
       "type": "object",
       "additionalProperties": false,
