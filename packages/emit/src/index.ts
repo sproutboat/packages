@@ -7,6 +7,7 @@ export * from "./virtual-bundle";
 export { checkCodeModule } from "./source-check";
 export * from "./capability";
 export * from "./emit";
+export { SHADOWING_NAMES, findShadowedBuiltins, shadowWarning, type Shadow } from "./shadowed-builtins";
 export * from "./from-config";
 export { NODE_SHIMS, SOCKET_NODE_SHIMS } from "./node-shims";
 export * from "./host";

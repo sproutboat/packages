@@ -23,7 +23,7 @@
   "dependencies": {
     "@sproutboat/assets": "^0.4.0",
     "@sproutboat/config": "^0.7.0",
-    "@sproutboat/runtime": "^0.51.1",
+    "@sproutboat/runtime": "^0.51.4",
     "meriyah": "7.4.3"
   }
 }

@@ -23,6 +23,7 @@ import {
   stripSecretValues,
   type WorkerMetadata,
 } from "./metadata";
+import { findShadowedBuiltins, shadowWarning } from "./shadowed-builtins";
 import { bundleModules, checkBundledSize, exportedNames } from "./virtual-bundle";
 
 /** Where the Cloud's own region starts: sproutd cuts a generated file here and at the last `export default {`. */
@@ -139,6 +140,7 @@ async function emitChecked(
   });
   checkBundledSize(bundled);
   checkCapabilities(bundled, metadata.compatibility_date);
+  const shadowed = shadowWarning(findShadowedBuiltins(bundled));
 
   const exported = neutraliseExportsDetailed(bundled);
   const names = exportedNames(bundled);
@@ -192,6 +194,6 @@ async function emitChecked(
     bundled,
     metadata: stripSecretValues(metadata),
     bindings,
-    warnings: [...checked.warnings, ...bindings.warnings],
+    warnings: [...checked.warnings, ...bindings.warnings, ...(shadowed === null ? [] : [shadowed])],
   };
 }

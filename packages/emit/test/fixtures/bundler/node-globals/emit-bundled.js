@@ -1989,43 +1989,28 @@ Object.defineProperties(EventEmitter, { captureRejections: { get() {
 Object.assign(EventEmitter, { once, getEventListeners, getMaxListeners, setMaxListeners, EventEmitter, usingDomains: false, captureRejectionSymbol, errorMonitor: kErrorMonitor, addAbortListener, init: EventEmitter, listenerCount });
 
 // sb-global:sb-node-process
-var env = {};
-function bind(name, read) {
-  Object.defineProperty(env, name, {
-    enumerable: true,
-    configurable: true,
-    get: read,
-    set(value) {
-      const text = String(value);
-      bind(name, () => text);
-    }
-  });
-}
 function asText(value) {
   return typeof value === "string" || value === undefined ? value : JSON.stringify(value);
 }
 var source = globalThis.env;
-if (source !== undefined && source !== null) {
-  const names = ["MODE"];
-  for (let i = 0;i < names.length; i++) {
-    const name = names[i];
-    const descriptor = Object.getOwnPropertyDescriptor(source, name);
-    if (descriptor === undefined)
-      continue;
-    if (descriptor.get !== undefined) {
-      bind(name, () => {
-        try {
-          return asText(source[name]);
-        } catch (e) {
-          return;
-        }
-      });
-    } else {
-      const text = asText(descriptor.value);
-      bind(name, () => text);
-    }
+function read2(name) {
+  try {
+    return asText(source[name]);
+  } catch (e) {
+    return;
   }
 }
+var o0 = false;
+var t0;
+var env = source === undefined || source === null ? {} : {
+  get MODE() {
+    return o0 ? t0 : read2("MODE");
+  },
+  set MODE(value) {
+    t0 = String(value);
+    o0 = true;
+  }
+};
 function nextTick(fn, ...args) {
   Promise.resolve().then(() => fn(...args));
 }
