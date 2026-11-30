@@ -55,38 +55,30 @@ function renameShadowing(source: string): string {
 }
 
 /**
- * process.env holds the text, JSON and secret bindings, by name, as strings: JSON as compact JSON text (the metadata is
- * parsed, so the author's spacing is gone), a later write as `String(value)`. No Proxy: an unbound name is a plain property.
+ * process.env: text, JSON and secret bindings as strings; each name is an accessor in an object literal, never `Object.defineProperty`
+ * (it left a compiled Effect app unable to run an RPC, see the README). A write is `String(value)`; a secret is read when used.
  */
-const populateProcessEnv = (names: readonly string[]) => `
-function bind(name, read) {
-  Object.defineProperty(env, name, {
-    enumerable: true,
-    configurable: true,
-    get: read,
-    set(value) { const text = String(value); bind(name, () => text); },
-  });
-}
+const populateProcessEnv = (names: readonly string[]) => {
+  const bound = [...new Set(names)];
+  const state = bound.map((_, i) => `let o${i} = false, t${i};`).join("\n");
+  const accessors = bound
+    .map((name, i) => {
+      const key = JSON.stringify(name);
+      return `  get ${key}() { return o${i} ? t${i} : read(${key}); },\n  set ${key}(value) { t${i} = String(value); o${i} = true; }`;
+    })
+    .join(",\n");
+  return `
 function asText(value) { return typeof value === "string" || value === undefined ? value : JSON.stringify(value); }
 const source = globalThis.env;
-if (source !== undefined && source !== null) {
-  const names = ${JSON.stringify(names)};
-  for (let i = 0; i < names.length; i++) {
-    const name = names[i];
-    const descriptor = Object.getOwnPropertyDescriptor(source, name);
-    if (descriptor === undefined) continue;
-    if (descriptor.get !== undefined) {
-      bind(name, () => { try { return asText(source[name]); } catch (e) { return undefined; } });
-    } else {
-      const text = asText(descriptor.value);
-      bind(name, () => text);
-    }
-  }
-}`;
+function read(name) { try { return asText(source[name]); } catch (e) { return undefined; } }
+${state}
+const env = source === undefined || source === null ? {} : {
+${accessors}
+};`;
+};
 
 const processStub = (envNames: readonly string[] | undefined) => `
-const env = {};
-${envNames === undefined ? "" : populateProcessEnv(envNames)}
+${envNames === undefined ? "const env = {};" : populateProcessEnv(envNames)}
 function nextTick(fn, ...args) { Promise.resolve().then(() => fn(...args)); }
 const process = { env, platform: "linux", arch: "wasm32", version: "v20.0.0", versions: {}, argv: [], browser: true, nextTick, emitWarning() {}, cwd() { return "/"; }, stderr: { write() {} }, stdout: { write() {} }, on() {}, off() {}, once() {}, emit() {} };
 export default process;

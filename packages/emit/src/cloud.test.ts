@@ -291,3 +291,28 @@ describe("review nits", () => {
     expect(same.bindings.runtime.secrets).toEqual(["API"]);
   });
 });
+
+describe("every valid Workers handler form is admitted (the check is @sproutboat/runtime's, and this package once resolved a copy that knew only the method form)", () => {
+  const forms = {
+    method: `export default { async fetch(request) { return new Response("ok"); } };`,
+    arrow: `export default { fetch: async (request) => new Response("ok") };`,
+    "arrow with env and ctx": `export default { fetch: (request, env, ctx) => new Response("ok") };`,
+    "arrow with one bare parameter": `export default { fetch: async request => new Response("ok") };`,
+    "function expression": `export default { fetch: async function (request) { return new Response("ok"); } };`,
+    "minified arrow": `var a={fetch:async(e,t)=>new Response("ok")};export{a as default};`,
+    "named handler": `const handle = (request) => new Response("ok"); export default { fetch: handle };`,
+    shorthand: `const fetch = (request) => new Response("ok"); export default { fetch };`,
+    scheduled: `export default { scheduled: async (event, env, ctx) => {} };`,
+  };
+  for (const [form, content] of Object.entries(forms))
+    test(`admits ${form}`, async () => {
+      const result = await cloud([esm("index.js", content)], meta());
+      expect(result.region).toContain("__sbHandlers");
+    });
+
+  test("still refuses a module that has no handler", async () => {
+    const error = await refusal(cloud([esm("index.js", `export default { name: "x" };`)], meta()));
+    expect(error.reason).toBe("capability-check");
+    expect(error.message).toContain("handler must default-export");
+  });
+});

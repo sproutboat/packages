@@ -193,7 +193,28 @@ describe("node built-ins and globals", () => {
     );
     expect(result.bundled).toContain("var global = globalThis;");
     expect(result.bundled).toContain("browser: true");
-    expect(result.bundled).toContain("Object.defineProperty(env, name");
+    expect(result.bundled).toMatch(/get "?MODE"?\(\)/);
+    // The compiled app cannot run an Effect RPC once the module initialisation has called Object.defineProperty (any descriptor): the stub must not.
+    expect(result.bundled).not.toContain("Object.defineProperty(env");
+  });
+
+  test("the process stub never calls Object.defineProperty while the module initialises, with or without bound names", async () => {
+    const free = `export default { fetch() { return new Response(String(process.cwd()) + process.env.MODE); } };`;
+    for (const bindings of [
+      [],
+      [
+        { type: "plain_text", name: "MODE", text: "m" },
+        { type: "secret_text", name: "S" },
+      ],
+    ]) {
+      const result = await emit([esm("index.js", free)], meta({ compatibility_flags: ["nodejs_compat"], bindings }));
+      const stub = result.bundled.slice(
+        result.bundled.indexOf("// sb-global:"),
+        result.bundled.indexOf("// sb-module:"),
+      );
+      expect(stub).toContain("var process =");
+      expect(stub).not.toContain("defineProperty");
+    }
   });
 
   test("a function named like a builtin is renamed so the unit stays admissible", async () => {
