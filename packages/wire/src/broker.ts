@@ -1534,6 +1534,10 @@ export function createBroker(opts: BrokerOptions = {}): Broker {
         return await d1(requireD1(msg.db), msg);
       case "do.sql":
         return await doSql(msg);
+      // The prelude asks a host to hand idle SQLite pages back after it evicts Durable Objects. The embedded transport has pages to give; this broker keeps its
+      // databases in one process that is not the app's, so there is nothing to free (without the op, `sproutboat dev` logged "unknown op: do.release").
+      case "do.release":
+        return { ok: true, freed: 0 };
 
       case "ratelimit.check": {
         // #69 — fixed window; limit/period arrive in the message. Same upsert as

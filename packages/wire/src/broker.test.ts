@@ -98,6 +98,16 @@ test("ping round-trips", async () => {
   expect(await b.dispatch({ op: "ping", msg: "hi" })).toMatchObject({ ok: true, op: "pong", echo: "hi" });
 });
 
+test("do.release, which the prelude sends after evicting Durable Objects, is an answered no-op (it was an unknown op)", async () => {
+  const broker = createBroker({ db: ":memory:", bindings: { do: [{ binding: "COUNTER", className: "Counter" }] } });
+  try {
+    expect(await broker.dispatch({ op: "do.release" })).toEqual({ ok: true, freed: 0 });
+    await expect(broker.dispatch({ op: "do.nonsense" })).rejects.toThrow("unknown op: do.nonsense");
+  } finally {
+    broker.close();
+  }
+});
+
 test("a new alarm replaces exhausted delivery state and delete cancels durable retries", async () => {
   const root = mkdtempSync(join(tmpdir(), "sb-alarm-replace-"));
   const path = join(root, "state.sqlite");
