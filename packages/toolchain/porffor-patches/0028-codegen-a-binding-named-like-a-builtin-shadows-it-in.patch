@@ -1,0 +1,131 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: sproutboat <noreply@sproutboat.com>
+Date: Tue, 1 Dec 2026 01:23:07 +0100
+Subject: [PATCH] codegen: a binding named like a builtin shadows it in its own
+ scope only (P18)
+
+`shadowedBuiltinNames` collected every function, class and variable name, and every plain parameter, named like a builtin namespace
+(`Math`, `JSON`, `Object`, `console`, ...) over the whole program, and `objectHack` then stopped rewriting `X.y` to the builtin
+`__X_y` for every `X.` in every function and module, the runtime's own included. One `const console = ...` in a bundled
+dependency (Effect has one) changed how the shared prelude compiles, so the app was `abi_rejected` (`shared-prelude`); 31 names did
+it (the namespaces `objectHackers` lists), the other 52 probed (`fetch`, `URL`, `setTimeout`, ...) are not namespaces. In an app the
+`Math.floor` loop ran 5 times slower and the runtime linked 100 more Math functions.
+
+The same walk missed destructured names (`const { Math } = o`, `function f({ JSON })`) and catch parameters, which compiled `Math.floor(x)`
+to the builtin although a local `Math` was in scope: a wrong result. The shadowing is scope-aware now: `objectHack` carries a stack of
+scopes (the program's own bindings, then each function's params, own name and everything declared in its body, block-level
+bindings counting for the whole function), and a name is shadowed only inside the scopes that bind it. Code parsed later (eval,
+`new Function`), whose enclosing scope is not known, keeps the old rule: every name bound anywhere shadows. The precompile
+pass is unchanged. A top-level declaration still shadows for the whole program (`userDecls`).
+
+Class: upstream
+Pass: patchObjectHackScopes (P18)
+Upstream: https://github.com/CanadaHonk/porffor/issues/495
+---
+ compiler/codegen.js | 50 +++++++++++++++++++++++++++++++++++++--------
+ 1 file changed, 42 insertions(+), 8 deletions(-)
+
+diff --git a/compiler/codegen.js b/compiler/codegen.js
+index a849c5fae6f945ace2d09ef719c677bdadabfced..b0e438cd67807c532b9856af2b0398312bc317ee 100644
+--- a/compiler/codegen.js
++++ b/compiler/codegen.js
+@@ -5886,8 +5886,12 @@ const uniqId = scope => '_' + (scope.uniqId = (scope.uniqId ?? 0) + 1);
+ let objectHackers = [], allObjectHackers = [];
+ // builtin members the program writes (eg RegExp.prototype.exec = f) stay real member accesses
+ let objectHackAssigned = new Set();
+-// builtin names the program binds itself (function String() {}) are its own, never the builtin's
++// builtin names the program binds itself (function String() {}) are its own, never the builtin's: in the scopes that bind them. objectHackScopes are
++// the scopes around the node objectHack is rewriting (the program's own, then one per function), objectHackShadowed every name bound anywhere for code
++// parsed later (eval, new Function), whose enclosing scope is not known
+ let objectHackShadowed = new Set();
++let objectHackScopes = null;
++const objectHackShadows = name => objectHackScopes ? objectHackScopes.some(x => x.has(name)) : objectHackShadowed.has(name);
+ 
+ // without bigint literals or these names no BigInt can exist, so untyped values need no BigInt dispatch
+ let mayHaveBigInt = true;
+@@ -6041,17 +6045,41 @@ const collectDefinedKeys = program => {
+   return out;
+ };
+ 
+-const shadowedBuiltinNames = program => {
++// names bound in `root`: declarations, destructuring, catch and loop heads, params of the functions inside. A block-level binding counts for the whole
++// scope, which only keeps more builtin member accesses real. Not crossing into nested functions (deep = false) gives one scope's own bindings
++const boundNames = (root, deep) => {
+   const out = new Set();
+-  const add = id => { if (id?.type === 'Identifier' && objectHackers.includes(id.name)) out.add(id.name); };
++  const addAll = pattern => { for (const name of patternNames(pattern, [])) out.add(name); };
+   const walk = node => {
+     if (!node || typeof node !== 'object') return;
+     if (Array.isArray(node)) { for (const x of node) walk(x); return; }
+-    if (node.type === 'FunctionDeclaration' || node.type === 'ClassDeclaration' || node.type === 'VariableDeclarator') add(node.id);
+-    if (node.type === 'FunctionDeclaration' || node.type === 'FunctionExpression' || node.type === 'ArrowFunctionExpression') for (const x of node.params) add(x);
++    switch (node.type) {
++      case 'FunctionDeclaration': case 'FunctionExpression': case 'ArrowFunctionExpression':
++        if (node.id && (deep || node.type === 'FunctionDeclaration')) out.add(node.id.name);
++        if (!deep) return;
++        for (const x of node.params) addAll(x);
++        break;
++      case 'ClassDeclaration': case 'ClassExpression':
++        if (node.id) out.add(node.id.name);
++        break;
++      case 'VariableDeclarator':
++        addAll(node.id);
++        break;
++      case 'CatchClause':
++        addAll(node.param);
++        break;
++    }
+     for (const key in node) if (key !== 'start' && key !== 'end' && key[0] !== '_') walk(node[key]);
+   };
+-  walk(program);
++  walk(root);
++  return out;
++};
++
++// the names a function binds itself: params, its own name and everything declared in its body
++const functionBoundNames = node => {
++  const out = boundNames(node.body, false);
++  for (const x of node.params) for (const name of patternNames(x, [])) out.add(name);
++  if (node.type === 'FunctionExpression' && node.id) out.add(node.id.name);
+   return out;
+ };
+ 
+@@ -6111,7 +6139,7 @@ const objectHack = node => {
+ 
+       if (node.object.type !== 'Identifier' && node.object.type !== 'MemberExpression') return;
+       if (objectName && ['undefined', 'null', 'NaN', 'Infinity'].includes(objectName)) return;
+-      if (node.object.type === 'Identifier' && objectHackShadowed.has(objectName)) return;
++      if (node.object.type === 'Identifier' && objectHackShadows(objectName)) return;
+ 
+       let objectOut;
+       if (!objectName) {
+@@ -6145,6 +6173,9 @@ const objectHack = node => {
+     };
+   }
+ 
++  const scoped = objectHackScopes && (node.type === 'FunctionDeclaration' || node.type === 'FunctionExpression' || node.type === 'ArrowFunctionExpression');
++  if (scoped) objectHackScopes.push(functionBoundNames(node));
++
+   for (const x in node) {
+     if (x[0] === '_') continue;
+     const value = node[x];
+@@ -6159,6 +6190,7 @@ const objectHack = node => {
+     }
+   }
+ 
++  if (scoped) objectHackScopes.pop();
+   return node;
+ };
+ 
+@@ -6824,8 +6856,10 @@ export default (program, opts = {}) => {
+   specializeFunctionSources(program);
+   specializeFfi(program);
+   objectHackAssigned = assignedBuiltinMembers(program);
+-  objectHackShadowed = globalThis.precompile ? new Set() : shadowedBuiltinNames(program);
++  objectHackShadowed = globalThis.precompile ? new Set() : boundNames(program, true);
++  objectHackScopes = globalThis.precompile ? null : [ boundNames(program, false) ];
+   program = objectHack(program);
++  objectHackScopes = null;
+   if (Prefs.closures) program = semantic(program);
+   // module classes are declared before their unit runs, their hidden bindings with them
+   for (const x of program.body) if (x._unit != null && x._home && x.type === 'ClassDeclaration') {

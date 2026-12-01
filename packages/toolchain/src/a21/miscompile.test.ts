@@ -187,5 +187,47 @@ for (const channel of ["alpha-26"] as const) {
       );
       expect(lines).toEqual(["3", "true true", "3 h"]);
     }, 60_000);
+
+    test("a binding named like a builtin shadows it in its own scope only (P18, Effect's `const console`)", async () => {
+      // Each shadow is the only binding of its name in the program: the stock pass saw only plain declarations and plain params, so a
+      // destructured name or a catch parameter compiled `Math.floor(x)` to the builtin, and one `function g(Math)` turned the rewrite off everywhere.
+      const lines = await run(
+        "shadowscope",
+        `const fake = (n) => ({ floor: () => n, keys: () => n, parse: () => n, stringify: () => n, max: () => n, abs: () => n });
+  function destructured(o) { const { Math } = o; return Math.floor(1.5); }
+  function param({ JSON }) { return JSON.stringify(1); }
+  function caught() { try { throw fake("catch"); } catch (Date) { return Date.floor(1.5); } }
+  function caughtPattern() { try { throw { Set: fake("pattern") }; } catch ({ Set }) { return Set.floor(1.5); } }
+  function forOf() { for (const Promise of [fake("forof")]) return Promise.floor(1.5); }
+  function rest(...[Number]) { return Number.floor(1.5); }
+  function nested() { const String = fake("nested"); return (() => (() => String.floor(1.5))())(); }
+  function unrelated(Symbol) { return Symbol; }
+  function real() { return [Math.floor(1.5), Object.keys({ a: 1 }).length, JSON.stringify([1]), Math.max(1, 2), Array.isArray([]), Reflect.has({ a: 1 }, "a")].join(); }
+  console.log(destructured({ Math: fake("destructured") }), param({ JSON: fake("param") }), caught(), caughtPattern(), forOf(), rest(fake("rest")), nested(), typeof unrelated(1));
+  console.log(real());
+  `,
+      );
+      expect(lines).toEqual(["destructured param catch pattern forof rest nested number", "1,1,[1],2,true,true"]);
+    }, 60_000);
+
+    test("a local binding named like a builtin does not change how the runtime compiles Math (P18, abi_rejected on the shared prelude)", async () => {
+      const compile = async (name: string, program: string) => {
+        const source = join(work, `${name}.js`);
+        const out = join(work, `${name}.c`);
+        await Bun.write(source, program);
+        const run = Bun.spawnSync(["bun", join(root, "runtime/index.js"), "c", source, "-o", out], {
+          cwd: work,
+          stdout: "pipe",
+          stderr: "pipe",
+        });
+        expect(run.exitCode, new TextDecoder().decode(run.stderr)).toBe(0);
+        return Bun.file(out).text();
+      };
+      const handler = `export default { fetch() { return new Response(String(f())); } };`;
+      const plain = await compile("shadow-none", `function f() { return 1; }\n${handler}`);
+      const shadowed = await compile("shadow-some", `function f() { const Math = 1; return Math; }\n${handler}`);
+      const mathFunctions = (c: string) => new Set(c.match(/p_builtins___Math_\w+/g) ?? []);
+      expect(mathFunctions(shadowed)).toEqual(mathFunctions(plain));
+    }, 120_000);
   });
 }

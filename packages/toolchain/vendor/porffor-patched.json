@@ -36,18 +36,19 @@
       "0025-security-compiled-code-may-not-name-the-compiler-s-i.patch",
       "0026-date-Date.parse-takes-the-en-US-locale-shape-RFC-282.patch",
       "0027-object-storing-an-object-with-no-toString-into-an-ar.patch",
-      "0028-builtins-regenerate-compiler-builtins_precompiled.js.patch"
+      "0028-codegen-a-binding-named-like-a-builtin-shadows-it-in.patch",
+      "0029-builtins-regenerate-compiler-builtins_precompiled.js.patch"
     ],
-    "sha256": "629b8c47f31fb937987029a8235b4143db144be97d7fa2b68c40be6ad7b9d1c6"
+    "sha256": "b9f577d8556227eda3b18c3a069d030c8a32f48ffedeb6ce42988eb150939516"
   },
   "tar": {
-    "sha256": "4bd97c73ff687e81a6a4adef04950f76e93de5e60c57dc228cfdea18af9ce054",
-    "bytes": 6413312
+    "sha256": "36d2779f237d0410a1e9ae6e5a019b01e653aa341686d9be7c1adc65055b2126",
+    "bytes": 6415360
   },
   "tarball": {
     "file": "porffor-patched.tar.gz",
-    "sha256": "c7166f9ac3ae28ea1b3cf55fa5b95f97a776b881bca228a9abdd7907f236f7a2",
-    "bytes": 1616375,
+    "sha256": "88efed36e3b4f9a48f52d55114c7394fcf2022599a09af20852df8d70ce4a455",
+    "bytes": 1616844,
     "compressor": "bun 1.4.4 gzipSync level 9"
   }
 }
