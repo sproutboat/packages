@@ -1,7 +1,7 @@
 # Porffor patches against upstream
 
 The patch series is the source of truth: `packages/toolchain/porffor-patches/`, a `git format-patch` series of
-29 patches against ONE upstream commit, [CanadaHonk/porffor](https://github.com/CanadaHonk/porffor)
+30 patches against ONE upstream commit, [CanadaHonk/porffor](https://github.com/CanadaHonk/porffor)
 `8037e56` (tag `alpha-26`, 2026-11-27). The toolchain supports one Porffor alpha at a time. This file is the index.
 
 What ships is the patched tree: `vendor/porffor-patched.tar.gz` (the commit with the series applied) and
@@ -62,11 +62,12 @@ Applied in this order. Every patch has what and why in its commit message.
 | [`0026-date-Date.parse-takes-the-en-US-locale-shape-RFC-282.patch`](porffor-patches/0026-date-Date.parse-takes-the-en-US-locale-shape-RFC-282.patch) | `Date.parse` locale and RFC 2822 shapes (P16) | upstream | not filed | `new Date(d.toLocaleString("en-US", { timeZone }))` is `NaN`: the string is `11/25/2026, 6:22:39 PM`. A tolerant fallback takes M/D/YYYY and YYYY/M/D with h:mm[:ss] and AM or PM, `YYYY-MM-DD hh:mm`, `Month D, YYYY`, `D Month YYYY`, with an optional weekday, zone name and +hhmm offset; the weekday parser read `GMT+0100` and dropped the offset |
 | [`0027-object-storing-an-object-with-no-toString-into-an-ar.patch`](porffor-patches/0027-object-storing-an-object-with-no-toString-into-an-ar.patch) | array store by string index (P17) | upstream | not filed | `a["2"] = Object.create(null)` threw "Cannot convert an object to primitive": a `fastAnd` evaluated `1 / value` for a non-number. Every Hono app with a `:param` route failed on every request (RegExpRouter) |
 | [`0028-codegen-a-binding-named-like-a-builtin-shadows-it-in.patch`](porffor-patches/0028-codegen-a-binding-named-like-a-builtin-shadows-it-in.patch) | a binding shadows a builtin in its own scope (P18) | upstream | [#495](https://github.com/CanadaHonk/porffor/issues/495), open (filed by us 2026-12-01) | `shadowedBuiltinNames` was program-wide and blind to destructuring and catch: one `const console` in any scope turned off the `X.y` builtin rewrite everywhere, the shared prelude included (`abi_rejected`, `Math.floor` 5x slower), while `const { Math } = o; Math.floor(x)` still called the builtin (wrong result) |
-| [`0029-builtins-regenerate-compiler-builtins_precompiled.js.patch`](porffor-patches/0029-builtins-regenerate-compiler-builtins_precompiled.js.patch) | regenerated `builtins_precompiled.js` | generated | n/a | the precompiled builtin table, which upstream tracks; `apply` skips this patch and regenerates it, `verify` fails when it is stale |
+| [`0029-semantic-the-name-of-a-method-is-no-reference-to-a-b.patch`](porffor-patches/0029-semantic-the-name-of-a-method-is-no-reference-to-a-b.patch) | the name of a method is no reference (P19) | upstream | [#497](https://github.com/CanadaHonk/porffor/issues/497), open (filed by us 2026-12-01) | `{ const text = 1; class A { text() {} } }` defined the method as `text#0` (`annotate` walked a non-computed `MethodDefinition` key as a reference): a TypeError on the call, `undefined` for a getter. This was the `/rpc` 500 of packages #327: Effect's `get text()` next to the old process stub's loop-local `const text` (`defineProperty` was a bystander) |
+| [`0030-builtins-regenerate-compiler-builtins_precompiled.js.patch`](porffor-patches/0030-builtins-regenerate-compiler-builtins_precompiled.js.patch) | regenerated `builtins_precompiled.js` | generated | n/a | the precompiled builtin table, which upstream tracks; `apply` skips this patch and regenerates it, `verify` fails when it is stale |
 
-Counts: 28 patches + 1 generated: 13 upstream (10 with an issue, #454 to #457, #459 to #463 and #495, all open with no fix; `repeat`, P16 and P17 are not filed), 15 ours.
+Counts: 29 patches + 1 generated: 14 upstream (11 with an issue, #454 to #457, #459 to #463, #495 and #497, all open; `repeat`, P16 and P17 are not filed), 15 ours.
 (Alpha 25 and earlier said 15 upstream and 14 ours; counting the `Class:` trailers gives 14 and 15, so the line was off by one.)
-No upstream PR covers any of them; Porffor's AI policy does not allow LLM-written PR text, so any PR needs a human-written description.
+Open upstream PRs: [#496](https://github.com/CanadaHonk/porffor/pull/496) (P18) and [#498](https://github.com/CanadaHonk/porffor/pull/498) (P19), each `Fixes #N` plus an AI disclosure line only. Porffor's AI policy does not allow LLM-written PR text, so any other PR needs a human-written description.
 
 ## Upgrading to a new alpha
 

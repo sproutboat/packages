@@ -194,7 +194,7 @@ describe("node built-ins and globals", () => {
     expect(result.bundled).toContain("var global = globalThis;");
     expect(result.bundled).toContain("browser: true");
     expect(result.bundled).toMatch(/get "?MODE"?\(\)/);
-    // The compiled app cannot run an Effect RPC once the module initialisation has called Object.defineProperty (any descriptor): the stub must not.
+    // Not a guard against a compiler defect: defineProperty was blamed for the /rpc 500 and was only the bystander (the cause was a class getter `text` renamed by a loop-local `const text` of the old stub, Porffor patch P19). The accessors stay: they are what the stub is now.
     expect(result.bundled).not.toContain("Object.defineProperty(env");
   });
 

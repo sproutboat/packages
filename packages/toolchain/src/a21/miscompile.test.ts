@@ -229,5 +229,21 @@ for (const channel of ["alpha-26"] as const) {
       const mathFunctions = (c: string) => new Set(c.match(/p_builtins___Math_\w+/g) ?? []);
       expect(mathFunctions(shadowed)).toEqual(mathFunctions(plain));
     }, 120_000);
+
+    test("a class method or accessor named like a block-scoped binding keeps its name (P19, Effect's get text() on an Alchemy bundle)", async () => {
+      const lines = await run(
+        "methodkey",
+        `const out = [];
+  { const text = 1; class A { text() { return "m"; } get g() { return "g"; } static s() { return "s"; } } out.push(new A().text(), new A().g, A.s()); }
+  { let text = 1; class B { get text() { return "acc"; } set text(v) { this.v = v; } static get text() { return "sacc"; } } const b = new B(); b.text = 5; out.push(b.text, b.v, B.text, text); }
+  function f() { { const text = 1; } class A { get text() { return "acc"; } } var text; return new A().text; }
+  out.push(f());
+  { const k = "dyn"; class C { [k]() { return "c"; } k() { return "plain"; } } out.push(new C().dyn(), new C().k(), k); }
+  { const m = 2; class D { m() { return m; } } out.push(new D().m()); }
+  console.log(out.join(" "));
+  `,
+      );
+      expect(lines).toEqual(["m g s acc 5 sacc 1 acc c plain dyn 2"]);
+    }, 60_000);
   });
 }
