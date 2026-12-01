@@ -324,8 +324,10 @@ test("cache namespaces (caches.open) don't collide on the same key", async () =>
 });
 
 test("secrets resolve only when both bound and present", async () => {
-  const b = make({ bindings: { secrets: ["API_KEY", "MISSING"] }, secrets: { API_KEY: "s3cr3t" } });
+  const b = make({ bindings: { secrets: ["API_KEY", "MISSING", "EMPTY"] }, secrets: { API_KEY: "s3cr3t", EMPTY: "" } });
   expect(await b.dispatch({ op: "secret.get", name: "API_KEY" })).toEqual({ ok: true, value: "s3cr3t" });
+  // `KEY=` is set to the empty string, as in `wrangler dev`: it reads "", unlike an unset secret.
+  expect(await b.dispatch({ op: "secret.get", name: "EMPTY" })).toEqual({ ok: true, value: "" });
   // Bound but unset: no value (the app reads undefined, as on Workers), not an error.
   expect(await b.dispatch({ op: "secret.get", name: "MISSING" })).toEqual({ ok: true });
   await expect(b.dispatch({ op: "secret.get", name: "UNBOUND" })).rejects.toThrow("not bound");
