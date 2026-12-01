@@ -6827,10 +6827,12 @@ function __sbEmbeddedDispatch(msg) {
   if (op === "secret.get") {
     // Secrets reach a standalone binary through the environment, the same
     // channel the launcher and the supervisor use; there is nothing to decrypt.
-    const raw = __sbEnv(String(msg.name));
-    // No value (the host's secrets file lacks the name, or holds it empty: __sbEnv answers "" for both): the reply has no `value` and the app reads undefined, as on
-    // Workers, where a secret that is not set is not a binding. It used to throw "secret not set", a 500 for every request that read it.
-    if (!raw) return { ok: true };
+    const name = String(msg.name);
+    // No value (the host's secrets file lacks the name, so it is not in the environment): the reply has no `value` and the app reads undefined, as on Workers, where a
+    // secret that is not set is not a binding. It used to throw "secret not set", a 500 for every request that read it. An empty value (`KEY=`) is in the environment
+    // (the host does setenv(name, "")) and reads "", as on the dev broker and `wrangler dev`; __sbEnv answers "" for both cases, so ask __sbEnvSet.
+    if (!__sbEnvSet(name)) return { ok: true };
+    const raw = __sbEnv(name);
     // __sbEnv returns the environment's bytes one char per byte, so a UTF-8 secret ("é" is C3 A9) reached the app as "Ã©".
     // From compatibility date 2026-11-07 it is decoded as UTF-8, as workerd's secrets are text; invalid UTF-8 passes through
     // (__sbFromUtf8's rule). The broker transport is untouched: its secrets arrive as JSON.

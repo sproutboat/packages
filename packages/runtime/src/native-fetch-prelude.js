@@ -14752,6 +14752,24 @@ function __sbEnv(name) {
   return res;
 }
 
+// Whether the environment has `name` at all, empty or not. __sbEnv answers "" for both an unset name and one set to the empty string; a secret with an empty value
+// (`KEY=`) has to read "" and an unset one undefined, as on Workers and the dev broker, so the secret.get op asks this first.
+// oxlint-disable-next-line no-unused-vars -- `name` is read inside the RawC block below, not by JS.
+function __sbEnvSet(name) {
+  let out = "";
+  // oxlint-disable-next-line no-unused-expressions -- Porffor.c`...` is inline C the compiler consumes, not a JS expression.
+  Porffor.c`
+    const char* __n; size_t __nl; char* __no = 0;
+    porf_native_fetch_read_value(name, &__n, &__nl, &__no);
+    char __key[128];
+    size_t __kn = __nl < 127 ? __nl : 127;
+    memcpy(__key, __n, __kn); __key[__kn] = 0;
+    if (__no) free(__no);
+    if (getenv(__key)) out = porf_box((f64)porf_native_fetch_alloc_bytestring("1", 1), 195);
+  `;
+  return out === "1";
+}
+
 function __sbTriggerAuthed(request) {
   const want = __sbEnv("SB_BROKER_TOKEN");
   // No token configured means no caller can be trusted to send one, so refuse rather than wave the request through. Every
