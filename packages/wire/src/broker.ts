@@ -1518,7 +1518,8 @@ export function createBroker(opts: BrokerOptions = {}): Broker {
       case "secret.get": {
         const name = str(msg.name);
         if (!bindings.secrets.includes(name)) throw new Error(`secret not bound: ${name}`);
-        if (!(name in secrets)) throw new Error(`secret has no value: ${name}`);
+        // Bound but without a value (not in .dev.vars, or deleted): the app reads undefined, as on Workers and as the embedded transport answers (a reply without `value`).
+        if (!(name in secrets)) return { ok: true };
         return { ok: true, value: secrets[name] };
       }
       case "fetch":

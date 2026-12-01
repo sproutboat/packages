@@ -11803,6 +11803,13 @@ globalThis.__sbInstallBindings = function (target, bindings) {
       configurable: true,
       get() {
         const value = __sbRpc("secret.get", { name }).value;
+        // A bound secret that has no value (it was deleted, or not set yet) is not a binding at all, as on Workers: `env.KEY` is undefined and the app decides what
+        // that means. It used to throw "secret not set", a 500 for every request that touched it, which is also what made a secret deleted through the Cloud look
+        // like a bad deploy. The property goes, so `"KEY" in env` is false from here on (it is true until the first read: the value is fetched lazily).
+        if (value === undefined) {
+          delete target[name];
+          return undefined;
+        }
         Object.defineProperty(target, name, { value, configurable: true, enumerable: true });
         return value;
       },
