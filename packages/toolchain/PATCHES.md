@@ -67,6 +67,7 @@ Applied in this order. Every patch has what and why in its commit message.
 
 Counts: 29 patches + 1 generated: 14 upstream (11 with an issue, #454 to #457, #459 to #463, #495 and #497, all open; `repeat`, P16 and P17 are not filed), 15 ours.
 (Alpha 25 and earlier said 15 upstream and 14 ours; counting the `Class:` trailers gives 14 and 15, so the line was off by one.)
+Known gap, no patch: a local `class Map {}` or `function Map() {}` replaces the builtin in every other function and still shifts the shared prelude ([#499](https://github.com/CanadaHonk/porffor/issues/499), open, filed by us 2026-12-01).
 Open upstream PRs: [#496](https://github.com/CanadaHonk/porffor/pull/496) (P18) and [#498](https://github.com/CanadaHonk/porffor/pull/498) (P19), each `Fixes #N` plus an AI disclosure line only. Porffor's AI policy does not allow LLM-written PR text, so any other PR needs a human-written description.
 
 ## Upgrading to a new alpha
