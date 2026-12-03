@@ -38,6 +38,7 @@
     "test:native-asset-redirects": "bun packages/runtime/test/native-asset-redirects.ts",
     "test:native-assets-dir": "bun packages/runtime/test/native-assets-dir.ts",
     "test:native-headers": "bun packages/runtime/test/native-headers.ts",
+    "test:native-listen-host": "bun packages/runtime/test/native-listen-host.ts",
     "test:native-cpu-stamp": "bun packages/runtime/test/native-cpu-stamp.ts",
     "test:native-raw-body": "bun packages/runtime/test/native-raw-body.ts",
     "test:native-url": "bun packages/runtime/test/native-url.ts",

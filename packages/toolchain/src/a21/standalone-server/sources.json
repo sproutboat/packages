@@ -22,7 +22,7 @@
   },
   "files": {
     "uws-shim.cpp": {
-      "contentSha256": "c7444a670f25853803894eff13b08648450f0c715e634503c87b51cd4bda35a6"
+      "contentSha256": "e1746a93a401cf3c0f6f6dfb6b6abf3eeadc302c88fae2fc92418d189a8043cf"
     },
     "web-classes.js": {
       "contentSha256": "5a22d0bdb950de307716c55530cf69ddd359a92e0e4a74f5cc61b800efb9764a"
@@ -32,7 +32,7 @@
     "porfforCommit": "0c135ce2f36fdd3467d5a58daa92283810705a51",
     "toolchainVersion": "0.26.1",
     "patchFingerprint": "d9f485cffe3c",
-    "composedShimA22Sha256": "c2da8a2e79062a3d428999dd2006fb39974dd5bd6f0e0e538705b746ec1dc6cd",
-    "note": "The alpha 19 patch chain's output at the commit that vendored these files; the files above are that output."
+    "composedShimA22Sha256": "30040cbfd5d2da71da1e825d5f4370a5e5453c73a911746a8d9d00149959c7ec",
+    "note": "The alpha 19 patch chain's output at the commit that vendored these files. Since then uws-shim.cpp has one hand edit (the bind host, SB_HOST, default 127.0.0.1); its contentSha256 and composedShimA22Sha256 above are of the edited file."
   }
 }
