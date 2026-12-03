@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { GUARDED_GLOBALS_DATE, validateHttpSyncSource } from "./source";
+import { inlineDynamicImports } from "./wrap";
 
 const wrap = (body: string) => `var d={fetch(){${body}return new Response("ok");}};export{d as default};`;
 
@@ -97,13 +98,13 @@ test("import( and node: inside a string, a template or a comment are not imports
   }
 });
 
-test("a code import() after a string that looks like code is still refused", () => {
+// A computed import() is no longer refused (doc 081): wrapNativeFetchHandler routes it to an app-local resolver that knows the runtime's
+// built-ins only. A string that looks like code before it must not hide it from that rewrite, so the call is read as code and the module passes.
+test("a code import() after a string that looks like code passes the check and is rewritten for the resolver", () => {
   for (const body of [`var a="x";var m=await import(route.module);`, "var a=`${1}`;var m=import(`./${p}.js`);"]) {
-    for (const date of DATES) {
-      const result = validateHttpSyncSource(wrap(body), date);
-      expect(result.ok).toBe(false);
-      if (!result.ok) expect(result.errors.join()).toContain("dynamic import()");
-    }
+    for (const date of DATES) expect(validateHttpSyncSource(wrap(body), date)).toEqual({ ok: true });
+    expect(inlineDynamicImports(wrap(body))).not.toMatch(/(?<![.$\w])import\s*\(/);
+    expect(inlineDynamicImports(wrap(body))).toContain("__sbDynamicImport(");
   }
 });
 

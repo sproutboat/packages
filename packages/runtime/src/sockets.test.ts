@@ -51,8 +51,15 @@ test("a dynamic import of cloudflare:workers (Alchemy) resolves to the runtime g
   }
 });
 
-test("a dynamic import of cloudflare:workers passes the source check and keeps other dynamic imports refused", () => {
+test("a dynamic import of cloudflare:workers passes the source check, and so does any other (the resolver decides at run time)", () => {
   const app = `const p = import("cloudflare:workers").catch(() => ({ env: {} }));\nexport default { async fetch() { return new Response(typeof (await p).env); } };`;
   expect(validateHttpSyncSource(app, "2026-11-18")).toEqual({ ok: true });
-  expect(validateHttpSyncSource(app.replace("cloudflare:workers", "./other.js"), "2026-11-18").ok).toBe(false);
+  expect(validateHttpSyncSource(app.replace("cloudflare:workers", "./other.js"), "2026-11-18")).toEqual({ ok: true });
+  // a node: specifier that is not a caught probe is still a Node API
+  expect(
+    validateHttpSyncSource(
+      app.replace("cloudflare:workers", "node:fs").replace(".catch(() => ({ env: {} }))", ""),
+      "2026-11-18",
+    ).ok,
+  ).toBe(false);
 });

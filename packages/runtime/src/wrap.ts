@@ -108,6 +108,8 @@ function hasBindings(b: Bindings): boolean {
  * destructuring of globalThis (`as` renames included). The CLI leaves the specifier external for this.
  */
 export function inlineWorkersImports(source: string): string {
+  // A bare `import "cloudflare:workers"` (the Astro adapter) has nothing to bind: the names are globals already, so the statement is a no-op.
+  source = source.replace(/^[ \t]*import\s*["']cloudflare:(?:workers|sockets)["'];?[ \t]*$/gm, "");
   // `cloudflare:sockets` (compat 2026-11-17): connect() is a prelude global; postgres/cf loads it lazily.
   source = source.replace(/\bimport\(\s*["'`]cloudflare:sockets["'`]\s*\)/g, "Promise.resolve(globalThis.__sbSockets)");
   // The dynamic form of cloudflare:workers (Alchemy) resolves to a namespace of the same four names. Read when the
@@ -316,6 +318,38 @@ export function inlineNodeDynamicImports(source: string): string {
 /** A stable name, as in workerd, never the build machine's path. */
 export const IMPORT_META_URL = "file:///bundle/index.js";
 
+/** The app-local function every remaining `import(...)` call becomes. Not in the shared prelude: see `dynamicImportHelper`. */
+export const DYNAMIC_IMPORT_FN = "__sbDynamicImport";
+
+/** Every `import(...)` still in code (a computed specifier, or a literal the bundler could not resolve) calls `__sbDynamicImport`: only the keyword changes. */
+export function inlineDynamicImports(source: string): string {
+  if (!/\bimport\s*\(/.test(source)) return source;
+  const sites = dynamicImports(source);
+  let out = source;
+  for (const site of sites.reverse())
+    out = out.slice(0, site.start) + DYNAMIC_IMPORT_FN + out.slice(site.start + "import".length);
+  return out;
+}
+
+/**
+ * `__sbDynamicImport`, spliced into the app's scope, never the prelude (the ABI is untouched; an app with no `import()` gets none). Its table is the two
+ * built-ins; any other specifier rejects `Module not found: <url>` as workerd does for a module the config does not list (doc 081).
+ */
+export function dynamicImportHelper(): string {
+  return [
+    `const ${DYNAMIC_IMPORT_FN} = (specifier) => {`,
+    `  let name;`,
+    `  try { name = String(specifier); } catch (error) { return Promise.reject(error); }`,
+    `  if (name === "cloudflare:workers") return Promise.resolve({ env: globalThis.env, WorkerEntrypoint: globalThis.WorkerEntrypoint, DurableObject: globalThis.DurableObject, RpcTarget: globalThis.RpcTarget });`,
+    `  if (name === "cloudflare:sockets" && globalThis.__sbSockets !== undefined) return Promise.resolve(globalThis.__sbSockets);`,
+    `  let url = name;`,
+    `  try { url = new URL(name, ${JSON.stringify(IMPORT_META_URL)}).href; } catch (error) {}`,
+    `  return Promise.reject(new Error("Module not found: " + url));`,
+    `};`,
+    ``,
+  ].join("\n");
+}
+
 const HAS_IMPORT_META = /(?<![$\w])(?<![^.]\.)import\.meta\b/;
 const IMPORT_META = new RegExp(HAS_IMPORT_META.source, "g");
 // One pass over strings, comments and the use itself, so the text "import.meta.env" in a message stays as written.
@@ -450,7 +484,9 @@ export function wrapNativeFetchHandler(
     prelude.includes("// SUBTLE-JS:BEGIN")
   )
     prelude = pruneSubtle(prelude);
-  const exported = neutraliseExportsDetailed(inlineNodeDynamicImports(inlineWorkersImports(source)));
+  const exported = neutraliseExportsDetailed(
+    inlineDynamicImports(inlineNodeDynamicImports(inlineWorkersImports(source))),
+  );
   const neutralised = exported === null ? null : exported.code;
   // A WorkerEntrypoint may serve only RPC, and a Worker only scheduled() or queue(), as in workerd.
   if (exported === null || neutralised === null || !hasEntryHandler(source)) {
@@ -502,7 +538,8 @@ export function wrapNativeFetchHandler(
   // startup; Porffor resolves top-level names module-wide, so a block is not enough. Static imports stay outside.
   const importPattern = /^import\s(?:[\s\S]*?\sfrom\s*)?["'][^"'\n]+["'];?[ \t]*$/gm;
   const imports = (neutralised.match(importPattern) ?? []).join("\n");
-  const body = inlineImportMeta(neutralised.replace(importPattern, ""));
+  const dynamicHelper = neutralised.includes(DYNAMIC_IMPORT_FN) ? dynamicImportHelper() : "";
+  const body = dynamicHelper + inlineImportMeta(neutralised.replace(importPattern, ""));
   return (
     `${prelude}\n${nativeTransferAbi}${compat}${env}${versionMetadataLine}${wire}` +
     `${imports ? `${imports}\n` : ""}const __sbUserHandlers = (() => {\n${body}\n` +
