@@ -592,10 +592,24 @@ describe("review findings", () => {
     expect(result.bundled).toContain("function parseInt_sb(x)");
   });
 
-  test("a computed import() is not a way past the bundler: the source check refuses it", async () => {
+  test("a computed import() is not a way past the bundler: it reaches the runtime's resolver, which knows two built-ins", async () => {
     const source = `export default { async fetch(request) { const name = new URL(request.url).pathname; return new Response(String(await import(name))); } };`;
-    const error = await refusal(emit([esm("index.js", source), esm("secret.js", "export default 1;")]));
-    expect(error.reason).toBe("capability-check");
-    expect(error.message).toContain("dynamic import() is not supported");
+    const result = await emit([esm("index.js", source), esm("secret.js", "export default 1;")]);
+    expect(result.region).not.toMatch(/(?<![.$\w])import\s*\(/);
+    expect(result.region).toContain("const __sbDynamicImport = (specifier) => {");
+    expect(result.region).toContain("await __sbDynamicImport(name)");
+    // the sibling module was not bundled in and cannot be named at run time: workerd answers "Module not found" for it too
+    expect(result.region).not.toContain("secret");
+  });
+
+  test("an app with no import() gets no resolver", async () => {
+    const result = await emit([esm("index.js", HANDLER)]);
+    expect(result.region).not.toContain("__sbDynamicImport");
+  });
+
+  test("a Node module named by a computed import() is not a way to a Node API either", async () => {
+    const source = `export default { async fetch() { const n = "node:" + "fs"; return new Response(String(await import(n))); } };`;
+    const result = await emit([esm("index.js", source)]);
+    expect(result.region).toContain("__sbDynamicImport(n)");
   });
 });

@@ -41,22 +41,23 @@ function nodeSpecifierUsed(code: Code): boolean {
   return false;
 }
 
+// Named: the guarded-globals date swaps this rule's test for a token-aware one (`validateHttpSyncSource`), and a position in the array is not a name.
+const nodeGlobalRule: Rule = { test: ({ source }) => NODE_GLOBAL_USE.test(source), message: NODE_MESSAGE };
+
 const alwaysForbidden: Rule[] = [
   {
     test: ({ masked }) => /^[^\S\n]*import\s/m.test(masked),
     message: "an import survived bundling — only static imports can be resolved at build time",
   },
-  {
-    // A literal specifier of a node: module whose failure is caught is a library probing for an optional API; every other import() cannot be resolved.
-    test: ({ imports }) => imports.some((i) => !(i.specifier?.startsWith("node:") && i.handled)),
-    message: "dynamic import() is not supported: nothing can resolve it at build time",
-  },
+  // No rule for import(): every one left after bundling calls the app-local `__sbDynamicImport` (wrap.ts), which resolves it against the runtime's own
+  // two built-ins at run time and rejects the rest, as workerd does for a module that is not in its table. A literal node: specifier outside a try
+  // is still refused below (nodeSpecifierUsed).
   { test: ({ masked }) => /\brequire\s*\(/.test(masked), message: "CommonJS require is not supported" },
   { test: ({ masked }) => /\bXMLHttpRequest\s*\(/.test(masked), message: "XMLHttpRequest is not supported" },
   // baronunread/sproutboat#132 - a bare identifier match flags a *local* `function process()` as readily as the global (zod v4 declares one). A Node/Bun/Deno API is
   // always reached through a member access or `new`; requiring that shape lets a local binding through. No whitespace around the `.`: real member access is contiguous.
   // Before GUARDED_GLOBALS_DATE the plain pattern runs over the raw text, words in strings and comments included, as it always did.
-  { test: ({ source }) => NODE_GLOBAL_USE.test(source), message: NODE_MESSAGE },
+  nodeGlobalRule,
   // `node:` only means something as an import specifier, so only one in import position counts; a bare substring match flagged Effect, whose bundle
   // mentions "node:async_hooks" in a guarded runtime lookup.
   { test: nodeSpecifierUsed, message: NODE_MESSAGE },
@@ -135,8 +136,7 @@ export function validateHttpSyncSource(module: string, compatibilityDate?: strin
   const specifierUsed = nodeSpecifierUsed(code);
   for (const rule of alwaysForbidden) {
     if (sockets && driverAllowed(rule.message) && !specifierUsed) continue;
-    if (rule.test === alwaysForbidden[4]!.test && guardedGlobals ? !usesNodeGlobalUnguarded(code) : !rule.test(code))
-      continue;
+    if (rule === nodeGlobalRule && guardedGlobals ? !usesNodeGlobalUnguarded(code) : !rule.test(code)) continue;
     errors.push(rule.message);
   }
   if (

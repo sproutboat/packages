@@ -1,5 +1,12 @@
 import { expect, test } from "bun:test";
-import { IMPORT_META_URL, inlineImportMeta } from "./wrap";
+import {
+  DYNAMIC_IMPORT_FN,
+  dynamicImportHelper,
+  IMPORT_META_URL,
+  inlineDynamicImports,
+  inlineImportMeta,
+  inlineWorkersImports,
+} from "./wrap";
 
 const META = "const __sbImportMeta = ";
 
@@ -143,4 +150,122 @@ test("a Durable Object class exported under another name is registered from the 
 test("a bundle with no renamed export compiles to the text it always did", () => {
   const out = neutraliseExports("class Counter{}\nexport{Counter,x as default};")!;
   expect(out).toBe("class Counter{}\nconst __sbHandlers = x;");
+});
+
+// Doc 081. Messages below were read from workerd 2026-12-01 (wrangler mode, one module `index.js`, nodejs_compat on).
+type FakeGlobals = {
+  env?: object;
+  __sbSockets?: object;
+  WorkerEntrypoint?: object;
+  DurableObject?: object;
+  RpcTarget?: object;
+};
+type Specifier = string | { toString(): string };
+type Resolver = (specifier: Specifier) => Promise<{ env?: object; connect?: () => void }>;
+const resolver = (globals: FakeGlobals = {}): Resolver =>
+  // SAFETY: the helper source defines and returns exactly this function.
+  new Function("globalThis", `${dynamicImportHelper()}return ${DYNAMIC_IMPORT_FN};`)(globals) as Resolver;
+const rejection = async (run: Promise<object>): Promise<Error> => {
+  try {
+    await run;
+  } catch (error) {
+    // SAFETY: the resolver rejects with an Error, or with the one the test threw.
+    return error as Error;
+  }
+  throw new Error("expected a rejection");
+};
+
+test("inlineDynamicImports changes the keyword of each remaining import( and nothing else", () => {
+  const src = [
+    `const a = await import(route.module);`,
+    `const b = import(cfWorkers, { with: { type: "json" } });`,
+    "const c = import(`./${name}.js`);",
+    `const d = "import(x)"; // import(y)`,
+    `const e = obj.import(z); const f = $import(z);`,
+  ].join("\n");
+  expect(inlineDynamicImports(src)).toBe(
+    [
+      `const a = await __sbDynamicImport(route.module);`,
+      `const b = __sbDynamicImport(cfWorkers, { with: { type: "json" } });`,
+      "const c = __sbDynamicImport(`./${name}.js`);",
+      `const d = "import(x)"; // import(y)`,
+      `const e = obj.import(z); const f = $import(z);`,
+    ].join("\n"),
+  );
+  const none = `export default { fetch() { return new Response("import(x)"); } };`;
+  expect(inlineDynamicImports(none)).toBe(none);
+});
+
+test("the resolver gives cloudflare:workers the runtime globals, read when the import runs", async () => {
+  const globals: FakeGlobals = {
+    env: { A: 1 },
+    WorkerEntrypoint: class {},
+    DurableObject: class {},
+    RpcTarget: class {},
+  };
+  const load = resolver(globals);
+  const ns = await load("cloudflare:workers");
+  expect(Object.keys(ns).sort()).toEqual(["DurableObject", "RpcTarget", "WorkerEntrypoint", "env"]);
+  expect(ns.env).toBe(globals.env);
+  globals.env = { A: 2 };
+  expect((await load("cloudflare:workers")).env).toEqual({ A: 2 });
+  // the way openauth reads it: through a variable, inside a try
+  const cfWorkers = "cloudflare:workers";
+  expect("NO_COLOR" in ((await load(cfWorkers)).env ?? {})).toBe(false);
+});
+
+test("the resolver gives cloudflare:sockets only where the runtime has it", async () => {
+  const sockets = { connect() {} };
+  expect(await resolver({ __sbSockets: sockets })("cloudflare:sockets")).toBe(sockets);
+  expect((await rejection(resolver()("cloudflare:sockets"))).message).toBe("Module not found: cloudflare:sockets");
+});
+
+test("every other specifier rejects with the text workerd gives", async () => {
+  const load = resolver();
+  const cases = {
+    "./missing.js": "Module not found: file:///bundle/missing.js",
+    "missing.js": "Module not found: file:///bundle/missing.js",
+    "/assets/entry.client-abc.js": "Module not found: file:///assets/entry.client-abc.js",
+    "../up.js": "Module not found: file:///up.js",
+    "https://example.com/x.js": "Module not found: https://example.com/x.js",
+    "cloudflare:nope": "Module not found: cloudflare:nope",
+    "node:fs": "Module not found: node:fs",
+  } satisfies Record<string, string>;
+  for (const [specifier, message] of Object.entries(cases)) {
+    const error = await rejection(load(specifier));
+    expect(error).toBeInstanceOf(Error);
+    expect(error.message).toBe(message);
+  }
+  // a specifier that is not a string is converted as import() converts it; one that cannot be converted rejects, it does not throw
+  expect((await rejection(load({ toString: () => "./o.js" }))).message).toBe("Module not found: file:///bundle/o.js");
+  const boom = new Error("no string form");
+  expect(
+    await rejection(
+      load({
+        toString: () => {
+          throw boom;
+        },
+      }),
+    ),
+  ).toBe(boom);
+});
+
+test("wrapNativeFetchHandler adds the resolver to the app scope, and only for an app that has an import()", () => {
+  const imports = `export default { async fetch(r) { const m = await import(new URL(r.url).pathname); return new Response(String(m)); } };`;
+  const wrapped = wrapNativeFetchHandler(imports, "// prelude\n");
+  expect(wrapped).toContain(dynamicImportHelper());
+  expect(wrapped).toContain("await __sbDynamicImport(new URL(r.url).pathname)");
+  expect(wrapped.indexOf("// prelude")).toBeLessThan(wrapped.indexOf("const __sbDynamicImport"));
+  expect(wrapped.indexOf("const __sbDynamicImport")).toBeGreaterThan(wrapped.indexOf("const __sbUserHandlers"));
+  const plain = wrapNativeFetchHandler(`export default { fetch() { return new Response("x"); } };`, "// prelude\n");
+  expect(plain).not.toContain("__sbDynamicImport");
+});
+
+test("a bare import of cloudflare:workers or cloudflare:sockets binds nothing and is dropped, with or without a space", () => {
+  for (const stmt of [`import"cloudflare:workers";`, `import "cloudflare:workers";`, `import 'cloudflare:sockets'`]) {
+    const out = inlineWorkersImports(`${stmt}\nvar a = 1;`);
+    expect(out).not.toContain("import");
+    expect(out).toContain("var a = 1;");
+  }
+  expect(inlineWorkersImports(`import "./x.js";`)).toBe(`import "./x.js";`);
 });
