@@ -8,8 +8,8 @@
 //
 // Why it is here: the standalone build on Porffor alpha 24 serves requests with this shim. It used to acquire a
 // whole patched alpha 19 tree only to read it. That tree is gone; this file is maintained here, by hand.
-// Equivalence: everything after the marker below is byte for byte what the alpha 19 chain produced (sha256 in
-// sources.json, "origin"; the pull request that vendored it records the verify run).
+// Equivalence: everything after the marker below was byte for byte what the alpha 19 chain produced when it was vendored
+// (sources.json, "origin"), except main()'s bind host (SB_HOST, default 127.0.0.1), which is edited here.
 // ---- end of provenance header ----
 
 #include "App.h"
@@ -1624,8 +1624,13 @@ int main(void) {
 
   const int port = (int)porf_native_fetch_get_port();
   bool listened = false;
+  // sproutboat: the default is loopback; SB_HOST names another address, "*" (or "all") every interface.
+  const char* host_env = getenv("SB_HOST");
+  const std::string host = (host_env && *host_env) ? host_env : "127.0.0.1";
+  const bool all_interfaces = host == "*" || host == "all";
   if (sb_ws_hook == nullptr) sb_ws_hook = sb_ws_host; // sproutboat: this server carries client sockets
-  uWS::App().ws<SbWsData>("/*", {
+  uWS::App app;
+  app.ws<SbWsData>("/*", {
     .maxPayloadLength = (unsigned)SB_WS_MAX_MESSAGE, .idleTimeout = 120, .maxBackpressure = (unsigned)SB_WS_MAX_BACKPRESSURE,
     .upgrade = [](auto* res, auto* req, auto* context) { sb_ws_note_upgrade(res, req, context); on_request(res, req); },
     .open = [](SbWebSocket* ws) { sb_ws_open(ws); },
@@ -1634,16 +1639,21 @@ int main(void) {
   }).any("/*", [](auto* res, auto* req) {
     sb_ws_forget_upgrade(res);
     on_request(res, req);
-  }).listen(port, [&listened, port](auto* token) {
+  });
+  const std::string shown = all_interfaces ? "0.0.0.0" : host.find(':') != std::string::npos ? "[" + host + "]" : host;
+  auto on_listen = [&listened, port, &shown](auto* token) {
     if (token) {
       listened = true;
       sb_rs_listening(token);
-      std::fprintf(stderr, "Porffor native fetch server listening on http://127.0.0.1:%d\n", port);
+      std::fprintf(stderr, "Porffor native fetch server listening on http://%s:%d\n", shown.c_str(), port);
     }
-  }).run();
+  };
+  if (all_interfaces) app.listen(port, on_listen);
+  else app.listen(host, port, on_listen);
+  app.run();
 
   if (!listened) {
-    std::fprintf(stderr, "Failed to bind native fetch server\n");
+    std::fprintf(stderr, "Failed to bind native fetch server on %s:%d\n", shown.c_str(), port);
     return 1;
   }
 
