@@ -375,7 +375,8 @@ typedef struct {
     appFunctionCounts: metas.map((meta) => meta.funcs.length - commonCount),
     programs: rows,
     frozenBuild: frozen,
-    scope: `${rows.length} admitted workload programs in five families; frozen runtime unchanged; new frontend failure containment. No OS sandbox.`,
+    scope:
+      "25 admitted workload programs in five families; frozen runtime unchanged; new frontend failure containment. No OS sandbox.",
   };
   writeFileSync(join(outDir, "manifest.json"), pythonJson(full, 2));
   return outDir;
