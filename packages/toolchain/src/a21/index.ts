@@ -8,3 +8,4 @@ export * from "./standalone-shim";
 export * from "./standalone-build";
 export * from "./standalone-server";
 export * from "./standalone-host";
+export * from "./compile";
