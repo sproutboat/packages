@@ -2038,6 +2038,13 @@ static unsigned long sb_db_tick = 0;
 static int sb_db_last = -1;
 static int sb_is_do_sql(const char* path) { return strstr(path, "/do-sql/") != 0; }
 static int sb_db_close(int idx);
+// Storage S12 (design 059), the baseline pass: 0 not yet tried by this process, 1 running, 2 over (done, not applicable, or failed: not retried
+// in this process). Exported so the host refuses capture for a runtime that lacks it (the marker is the gate cloud's reseed waits for).
+static int sb_baseline_state;
+int sb_baseline_v1 = 1;
+// Returns 1 when a host took the note; null or 0: nobody confirms anything here, so the runtime writes the marker itself.
+static int (*sb_baseline_hook)(const char* text, size_t length);
+static void sb_baseline_run(const char* path);
 
 // SQLite page caches (plan 016 section 5 as plan 018 phase 1 delivers it). Every database starts at 256 KiB. T is the
 // target for all of them together: SB_MEMORY_LIMIT / 8 (4 MiB at 32 MiB), none without a limit. Each database may
@@ -2317,6 +2324,16 @@ static int sb_db_for(const char* path) {
       return sb_ltx_states[i].failed ? -1 : i;
     }
   }
+  // Storage S12: before the first captured file of this process opens, every database that already exists is snapshotted (the baseline pass).
+  if (sb_baseline_state == 0) {
+    const char* bv = getenv("SB_LTX_BASELINE");
+    if (!bv || bv[0] != '1' || bv[1]) sb_baseline_state = 2;
+    else if (sb_owner_mode() == 1 && sb_ltx_scope() > 0 && sb_ltx_opted(path) > 0) {
+      // The pass runs under the app-wide owner lock (taken here, as the open below would), so no other worker commits to a file meanwhile.
+      if (sb_owner_acquire_for(path) < 0) return -1;
+      sb_baseline_run(path);
+    }
+  }
   sb_sqlite_boot();
   const long t0 = sb_now_us();
   const int do_sql = sb_is_do_sql(path);
@@ -2516,6 +2533,92 @@ static int sb_db_close_path(const char* path) {
   for (int i = 0; i < sb_db_count; i++)
     if (sb_dbs[i] && strcmp(sb_db_names[i], path) == 0) return sb_db_close(i) ? -1 : 1;
   return 0;
+}
+// ---- Storage S12: the baseline pass (design 059 S12; N3 of review 029; the gate of review 089) ----
+// Capture takes a file's first snapshot when a worker opens it, so a database no worker has opened since capture was turned on (a dormant
+// Durable Object, an unused D1 database) is in no log. Before the first captured file of this process opens, with SB_LTX_BASELINE=1 (the
+// host sets it with a capture scope and the owner lock) and no DATA/.capture-baseline, this pass opens every existing file of the scope's
+// kinds once (the open takes the base image into the spool), names it on the dirty list, and closes it (the clean position record). The
+// marker says the pass finished; cloud's reseed removes no live file of an app without it (hostrole/reseed.rs, N3).
+// The marker must not outrun the log: with the acknowledgement gate on, the pass counts one commit (sb_commit_seq) after the dirty lines,
+// so a reply that carries the position is held until the store has the baselines on two replicas, and the pass asks the host (the note
+// "baseline POSITION", 0 for none) to write the marker once that position is confirmed. Only the host hears the confirmation. With no host
+// (a standalone binary, the regressions) nothing confirms anything and the runtime writes the marker itself. A pass that fails on any file
+// writes no marker and is not retried by this process; the next worker tries again, and until one finishes no reseed removes a file.
+static int sb_baseline_marker(const char* dir) {
+  char tmp[SB_LTX_PATH], fin[SB_LTX_PATH];
+  if (snprintf(tmp, sizeof(tmp), "%s/.capture-baseline.tmp", dir) >= (int)sizeof(tmp) ||
+      snprintf(fin, sizeof(fin), "%s/.capture-baseline", dir) >= (int)sizeof(fin)) return -1;
+  unlink(tmp);
+  int fd = open(tmp, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0644);
+  if (fd < 0) return -1;
+  char text[128];
+  const char* scope = getenv("SB_LTX_SCOPE");
+  int n = snprintf(text, sizeof(text), "capture-baseline 1\nscope %s\n", scope ? scope : "");
+  int ok = n > 0 && n < (int)sizeof(text) && write(fd, text, (size_t)n) == n && fsync(fd) == 0;
+  close(fd);
+  if (!ok || rename(tmp, fin)) { unlink(tmp); return -1; }
+  return sb_ltx_sync_dir(dir);
+}
+// One existing file of the scope: open it as captured (the base image), name it on the dirty list, close it. -1: it could not be done.
+static int sb_baseline_one(const char* path, int* count) {
+  struct stat st;
+  if (lstat(path, &st) || !S_ISREG(st.st_mode) || sb_ltx_opted(path) <= 0) return 0;
+  int idx = sb_db_for(path);
+  if (idx < 0) return -1;
+  if (sb_ltx_states[idx].db) sb_ltx_dirty_line(&sb_ltx_states[idx], 1);
+  (*count)++;
+  return sb_db_close(idx) ? -1 : 0;
+}
+static int sb_baseline_dir(const char* dir, int depth, int* count) {
+  DIR* d = opendir(dir);
+  if (!d) return errno == ENOENT ? 0 : -1;
+  int bad = 0;
+  for (struct dirent* e; !bad && (e = readdir(d));) {
+    size_t n = strlen(e->d_name);
+    char p[SB_LTX_PATH];
+    if (e->d_name[0] == '.') continue;
+    if (snprintf(p, sizeof(p), "%s/%s", dir, e->d_name) >= (int)sizeof(p)) { bad = 1; break; }
+    if (n > 7 && !strcmp(e->d_name + n - 7, ".sqlite")) bad = sb_baseline_one(p, count);
+    else if (depth > 0) {
+      struct stat st;
+      if (!lstat(p, &st) && S_ISDIR(st.st_mode)) bad = sb_baseline_dir(p, depth - 1, count);
+    }
+  }
+  closedir(d);
+  return bad ? -1 : 0;
+}
+static void sb_baseline_run(const char* trigger) {
+  sb_baseline_state = 1;
+  char data[SB_LTX_PATH], p[SB_LTX_PATH];
+  const char* env = getenv("SB_DATA_DIR");
+  if (!env || !*env) env = getenv("SPROUTBOAT_DATA");
+  if (env && *env) {
+    if (snprintf(data, sizeof(data), "%s", env) >= (int)sizeof(data)) { sb_baseline_state = 2; return; }
+  } else if (sb_ltx_data_dir(trigger, data, sizeof(data))) { sb_baseline_state = 2; return; }
+  size_t dl = strlen(data);
+  while (dl > 1 && data[dl - 1] == '/') data[--dl] = 0;
+  struct stat st;
+  if (snprintf(p, sizeof(p), "%s/.capture-baseline", data) >= (int)sizeof(p)) { sb_baseline_state = 2; return; }
+  if (!lstat(p, &st) && S_ISREG(st.st_mode)) { sb_baseline_state = 2; return; }
+  int count = 0, bad = 0;
+  if (snprintf(p, sizeof(p), "%s/store.sqlite", data) >= (int)sizeof(p) || sb_baseline_one(p, &count)) bad = 1;
+  if (!bad && snprintf(p, sizeof(p), "%s/d1", data) < (int)sizeof(p) && sb_baseline_dir(p, 0, &count)) bad = 1;
+  if (!bad && snprintf(p, sizeof(p), "%s/do-sql", data) < (int)sizeof(p) && sb_baseline_dir(p, 1, &count)) bad = 1;
+  sb_baseline_state = 2;
+  if (bad) {
+    fprintf(stderr, "sproutd-baseline: the baseline pass failed after %d databases; no marker written\n", count);
+    return;
+  }
+  uint64_t seq = 0;
+  if (count > 0 && sb_gate_on()) seq = ++sb_commit_seq;  // after the dirty lines: the position that proves them confirmed
+  char text[48];
+  int n = snprintf(text, sizeof(text), "baseline %llu", (unsigned long long)seq);
+  if (!(sb_baseline_hook && sb_baseline_hook(text, (size_t)n)) && sb_baseline_marker(data)) {
+    fprintf(stderr, "sproutd-baseline: the marker could not be written\n");
+    return;
+  }
+  fprintf(stderr, "sproutd-baseline: %d databases snapshotted (position %llu)\n", count, (unsigned long long)seq);
 }
 // Hands SQLite's cached pages back, from every open database; returns the bytes SQLite memory fell by.
 static long long sb_db_release_all(void) {
@@ -5514,6 +5617,15 @@ extern int (*sb_wsc_wakeable_hook)(void);
 static void sb_wsc_install(void) __attribute__((constructor));
 static void sb_wsc_install(void) { sb_wsc_drain_hook = sb_wsc_drain; sb_wsc_hook = sb_wsc_op; sb_wsc_wakeable_hook = sb_wsc_wakeable; }
 // WSC:END
+// Storage S12: the baseline pass tells sproutd's worker host (its note hook, set by the bridge) to write the marker once the position is confirmed.
+extern void (*sb_host_note_hook)(const char* text, size_t length);
+static int sb_baseline_note(const char* text, size_t length) {
+  if (!sb_host_note_hook) return 0;
+  sb_host_note_hook(text, length);
+  return 1;
+}
+static void sb_baseline_install(void) __attribute__((constructor));
+static void sb_baseline_install(void) { sb_baseline_hook = sb_baseline_note; }
 `;
 
 // R2 put: the body is its own parameter, so it never gets escaped.

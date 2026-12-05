@@ -287,3 +287,26 @@ hint, a key is named at its first commit and again after a second.
 Cost: one `write` (under 4 KiB, to an `O_APPEND` descriptor, atomic) and one `stat` per counted commit. Test: `native-storage-s3-app.ts`
 checks that the list has at least as many lines as the commits the gate counted; the store's `tests/touched.rs` and the failover simulation's
 `touched-keys` profile check the reader.
+
+## Stage S12: the baseline pass and its marker (runtime half)
+
+Design 059 S12, N3 of review 029 and the gate of review 089. Off unless the host sets `SB_LTX_BASELINE=1` (sproutd does for a capture scope under `SB_OWNER_LOCK=1`; the pass runs under the owner lock).
+
+Capture takes a file's first snapshot when a worker opens it. A database no worker has opened since capture was turned on (a dormant Durable Object, an unused D1 database) is in no log and no replica, and
+cloud's reseed (`hostrole/reseed.rs`) must not take "a spool directory exists and the replica lacks the file" to mean "never acknowledged" for a database that was only opened a moment before. So:
+
+| What | How |
+|---|---|
+| **When** | at the first captured open of the process (`sb_db_for`), after the owner lock is taken, and only if `DATA/.capture-baseline` is not a regular file there |
+| **What it opens** | `DATA/store.sqlite`, `DATA/d1/*.sqlite`, `DATA/do-sql/CLASS/*.sqlite`, the kinds of `SB_LTX_SCOPE` only; regular files only (a link is skipped); `volatile.sqlite` never. Each is opened as a captured file (a new epoch with its base image in the spool), put on the dirty list (`sb_ltx_dirty_line(s, 1)`) and closed (checkpoint, clean position record, so the app's own later open resumes cheaply). One handle at a time |
+| **Position** | with the gate on and at least one file found, `sb_commit_seq` moves by one, *after* the dirty lines (the rule of stage S4: a reply that carries a position implies a line for every key committed up to it). The reply of the request that triggered the pass is held until the store has the baselines on two replicas |
+| **The marker** | `DATA/.capture-baseline`, a regular file (tmp file, fsync, rename, directory fsync). With a host that takes notes (`sb_host_note_hook`) the runtime sends `baseline POSITION` and the **host writes it** when the store's confirmation reaches the worker (position 0: at once). With no host the runtime writes it itself. Nothing about its content matters to the reseed (only its existence as a regular file), it holds `capture-baseline 1` and the scope |
+| **Failure** | a file that does not open, a close that does not finish, an unreadable directory: no note, no position, no marker, a line on stderr; this process does not retry, the next worker does (the pass is idempotent) |
+| **Capability** | the exported `int sb_baseline_v1 = 1`. A host that asks for the pass refuses a runtime without it |
+
+Qualification: `bun run test:native-storage-s12` (the existing files of every kind snapshotted and dirty-listed and restorable byte for byte, volatile skipped, the marker, a second worker does not repeat it,
+off without the variable and without the owner lock, a host taking the note with the gate on counts one position and writes no marker itself, a file that does not open leaves nothing and the next worker finishes,
+a symlink named like the marker is not one, commits after the pass continue the chain). The host half is sproutd's `test/storage-s3-smoke.ts` section 6.
+
+Limits: the pass runs inside the request that opens the first captured file, so for an app with very many Durable Object databases it adds their open, snapshot and close to that request (the host's wall limit applies; a request
+killed mid-pass leaves no marker and the next worker restarts it). A dormant app that is never requested never runs it: it keeps its files (the reseed removes none without the marker) and they replicate after its first request.

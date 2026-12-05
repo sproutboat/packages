@@ -60,6 +60,7 @@
     "test:native-ltx": "bun packages/runtime/test/native-ltx.ts",
     "test:native-storage-s1": "bun packages/runtime/test/native-storage-s1.ts",
     "test:native-storage-s1-app": "bun packages/runtime/test/native-storage-s1-app.ts",
+    "test:native-storage-s12": "bun packages/runtime/test/native-storage-s12.ts",
     "test:native-storage-s1b": "bun packages/runtime/test/native-storage-s1b.ts",
     "test:native-storage-s1b-crash": "bun packages/runtime/test/native-storage-s1b-crash.ts",
     "test:native-storage-s1b-app": "bun packages/runtime/test/native-storage-s1b-app.ts",
