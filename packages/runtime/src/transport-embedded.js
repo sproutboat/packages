@@ -1102,6 +1102,15 @@ static uint64_t sb_ltx_prev_seq(const char *root) {
 }
 // Counters for the tests and the host's stats line: how the opens of captured files went.
 static unsigned long sb_ltx_stat_fresh, sb_ltx_stat_cheap, sb_ltx_stat_full, sb_ltx_stat_resume;
+// This process's CPU time in ms: the clock the host's per-request CPU limit counts. While the baseline pass runs, sb_ltx_snapshot_cpu_stop (an
+// absolute value of it, 0 when none) ends a base image that would spend more, so the pass costs a failed try, never the worker (storage S12c, N2).
+static long long sb_cpu_ms(void) {
+  struct timespec t;
+  clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &t);
+  return (long long)t.tv_sec * 1000 + t.tv_nsec / 1000000;
+}
+static long long sb_ltx_snapshot_cpu_stop;
+static int sb_ltx_snapshot_cut;
 static int sb_ltx_snapshot(sb_ltx_state *s) {
   sb_ltx_stat_fresh++;
   if (sb_ltx_checkpoint(s, 0))
@@ -1142,6 +1151,11 @@ static int sb_ltx_snapshot(sb_ltx_state *s) {
   for (uint32_t p = 1; !rc && p <= s->commit; p++) {
     if (p == (0x40000000u / s->page_size) + 1)
       continue;
+    if (sb_ltx_snapshot_cpu_stop && (p & 255) == 0 && sb_cpu_ms() >= sb_ltx_snapshot_cpu_stop) {
+      sb_ltx_snapshot_cut = 1;
+      rc = -1;
+      break;
+    }
     if (sb_ltx_read(fd, page, s->page_size, (uint64_t)(p - 1) * s->page_size) ||
         sb_ltx_page(&w, p, page)) {
       rc = -1;
@@ -2321,7 +2335,21 @@ static long sb_now_us(void) {
   clock_gettime(CLOCK_MONOTONIC, &t);
   return (long)t.tv_sec * 1000000L + t.tv_nsec / 1000;
 }
+// Storage S12: the baseline pass (every database that already exists is snapshotted) starts at the first captured file this process uses and, when it
+// was paced or cut, continues at the next use of one. A worker that keeps its handles open therefore finishes it too.
+static int sb_baseline_enter(const char* path) {
+  const char* bv = getenv("SB_LTX_BASELINE");
+  if (!bv || bv[0] != '1' || bv[1]) { sb_baseline_state = 2; return 0; }
+  if (sb_owner_mode() != 1 || sb_ltx_scope() <= 0 || sb_ltx_opted(path) <= 0) return 0;
+  // The pass runs under the app-wide owner lock (taken here, as the open below would), so no other worker commits to a file meanwhile.
+  if (sb_owner_acquire_for(path) < 0) return -1;
+  sb_baseline_run(path);
+  if (sb_baseline_state == 2) sb_baseline_done_free();
+  return 0;
+}
 static int sb_db_for(const char* path) {
+  // Before both lookups below: the pass opens and closes handles, so the index returned afterwards must come from after it.
+  if ((sb_baseline_state == 0 || (sb_baseline_state == 3 && sb_baseline_due())) && sb_baseline_enter(path) < 0) return -1;
   if (sb_db_last >= 0 && sb_dbs[sb_db_last] && strcmp(sb_db_names[sb_db_last], path) == 0) {
     sb_db_touch(sb_db_last);
     return sb_ltx_states[sb_db_last].failed ? -1 : sb_db_last;
@@ -2330,17 +2358,6 @@ static int sb_db_for(const char* path) {
     if (sb_dbs[i] && strcmp(sb_db_names[i], path) == 0) {
       sb_db_touch(i);
       return sb_ltx_states[i].failed ? -1 : i;
-    }
-  }
-  // Storage S12: before the first captured file of this process opens, every database that already exists is snapshotted (the baseline pass).
-  if (sb_baseline_state == 0 || sb_baseline_state == 3) {
-    const char* bv = getenv("SB_LTX_BASELINE");
-    if (!bv || bv[0] != '1' || bv[1]) sb_baseline_state = 2;
-    else if (sb_owner_mode() == 1 && sb_ltx_scope() > 0 && sb_ltx_opted(path) > 0 && (sb_baseline_state == 0 || sb_baseline_due())) {
-      // The pass runs under the app-wide owner lock (taken here, as the open below would), so no other worker commits to a file meanwhile.
-      if (sb_owner_acquire_for(path) < 0) return -1;
-      sb_baseline_run(path);
-      if (sb_baseline_state == 2) sb_baseline_done_free();
     }
   }
   sb_sqlite_boot();
@@ -2558,9 +2575,11 @@ static int sb_db_close_path(const char* path) {
 // The marker names what it covers: "capture-baseline 2", the scope (SB_LTX_SCOPE) and the capture epoch (SB_LTX_EPOCH, a counter the operator's
 // capture.conf carries, raised when capture goes off and on or the scope widens). A marker of another scope or epoch is stale: this pass
 // removes it first (so no reseed trusts it while the pass runs) and runs again.
-// The pass is bounded. It stops before a file when its time budget (SB_LTX_BASELINE_MS, default 4000) is spent, and skips a file larger than
-// SB_LTX_BASELINE_MAX_BYTES (default 256 MiB, which one request could not snapshot): progress is kept (a closed file resumes from its clean
-// position), no marker is written for a cut pass, and it is tried again at a later open, after a delay that doubles from 2 s to 5 min. It is paced:
+// The pass is bounded by CPU, the host's per-request limit (SB_CPU_LIMIT_MS, the app's cpu-ms; the host kills a worker that spends it unanswered).
+// It stops before a file when its CPU budget (SB_LTX_BASELINE_MS, default 40% of the limit) or its wall budget (SB_LTX_BASELINE_WALL_MS, 4000) is
+// spent, ends a base image that has spent 70% of the limit, and skips a file that alone would need more than 50% of it at the measured rate
+// (SB_LTX_BASELINE_MAX_BYTES overrides): progress is kept (a closed file resumes from its clean position), no marker is written for a cut pass, and
+// it is tried again at the next use of a captured file (an open handle counts), after a delay that doubles from 1 s to 5 min. It is paced:
 // from SB_LTX_BASELINE_AT (the epoch's start, unix seconds) an app becomes eligible after its own offset in SB_LTX_BASELINE_SPREAD seconds (a hash
 // of its data directory), so turning capture on does not make every app snapshot in the same minute. Until then the app serves, captured as usual.
 // A directory listing that errors fails the pass (a short marker would claim files it never saw).
@@ -2607,8 +2626,11 @@ static int sb_baseline_marker(const char* dir) {
   if (!ok || rename(tmp, fin)) { unlink(tmp); return -1; }
   return sb_ltx_sync_dir(dir);
 }
-static long long sb_baseline_deadline_ms, sb_baseline_max_bytes;
+static long long sb_baseline_deadline_ms, sb_baseline_cpu_soft_ms, sb_baseline_max_bytes;
 static int sb_baseline_skipped, sb_baseline_fresh;
+// CPU one MiB of a base image costs, in microseconds. Measured on romeo (host SQLite, S12_MEASURE in native-storage-s12.ts, 8 to 256 MiB, page
+// sizes 512 to 65536, warm and cold cache): 4.1 to 5.3 ms per MiB. Rounded up by half. The pass never starts a file that would not fit its CPU limit.
+#define SB_BASELINE_US_PER_MIB 8000
 // The files this process has finished (snapshotted and closed, or found open), by path, so a pass that continues after a cut starts where it stopped
 // instead of at the first file again. An open-addressing table of strdup'd paths; freed when the pass is over.
 static char** sb_baseline_done;
@@ -2659,8 +2681,10 @@ static int sb_baseline_one(const char* path, int* count) {
   struct stat st;
   if (lstat(path, &st) || !S_ISREG(st.st_mode) || sb_ltx_opted(path) <= 0) return 0;
   if (sb_baseline_done_has(path)) { (*count)++; return 0; }
-  // The first file of every attempt is always taken, so each attempt makes progress.
-  if (sb_baseline_deadline_ms && sb_baseline_fresh > 0 && sb_baseline_clock_ms() >= sb_baseline_deadline_ms) return -2;
+  // The first file of every attempt is always taken (the size limit below keeps it inside the CPU limit), so each attempt makes progress.
+  if (sb_baseline_fresh > 0 &&
+      ((sb_baseline_deadline_ms && sb_baseline_clock_ms() >= sb_baseline_deadline_ms) || (sb_baseline_cpu_soft_ms && sb_cpu_ms() >= sb_baseline_cpu_soft_ms)))
+    return -2;
   if (sb_baseline_max_bytes && (long long)st.st_size > sb_baseline_max_bytes) {
     fprintf(stderr, "sproutd-baseline: %s is %lld bytes, over the limit of %lld: not snapshotted by the pass\n", path, (long long)st.st_size, sb_baseline_max_bytes);
     sb_baseline_skipped++;
@@ -2676,6 +2700,10 @@ static int sb_baseline_one(const char* path, int* count) {
     sb_baseline_done_add(path);
     return 0;
   }
+  // Not this attempt's first file and not enough CPU left for it at the measured rate: the next attempt starts with it (a fresh budget).
+  if (sb_baseline_fresh > 0 && sb_ltx_snapshot_cpu_stop &&
+      sb_cpu_ms() + (long long)st.st_size / 1048576 * SB_BASELINE_US_PER_MIB / 1000 >= sb_ltx_snapshot_cpu_stop)
+    return -2;
   int idx = sb_db_for(path);
   if (idx < 0) return -1;
   if (sb_ltx_states[idx].db) sb_ltx_dirty_line(&sb_ltx_states[idx], 1);
@@ -2731,6 +2759,15 @@ static void sb_baseline_run(const char* trigger) {
   } else if (sb_ltx_data_dir(trigger, data, sizeof(data))) { sb_baseline_state = 2; return; }
   size_t dl = strlen(data);
   while (dl > 1 && data[dl - 1] == '/') data[--dl] = 0;
+  struct stat st;
+  if (snprintf(p, sizeof(p), "%s/.capture-baseline", data) >= (int)sizeof(p)) { sb_baseline_state = 2; return; }
+  // The marker is judged before any pacing: a stale one is gone at once (not at the app's slot, which may be minutes away), so no reseed trusts it.
+  if (!lstat(p, &st) && S_ISREG(st.st_mode)) {
+    if (sb_baseline_marker_ok(p)) { sb_baseline_state = 2; return; }
+    if (unlink(p)) { fprintf(stderr, "sproutd-baseline: a stale marker could not be removed\n"); sb_baseline_retry(2000, 0); return; }
+    sb_ltx_sync_dir(data);
+    fprintf(stderr, "sproutd-baseline: a marker of another scope or capture epoch removed (epoch %s)\n", sb_baseline_epoch());
+  }
   // Pacing: the first time, an app waits for its own slot in the spread after the epoch began.
   if (sb_baseline_state == 0) {
     long long at = sb_baseline_env_num("SB_LTX_BASELINE_AT", 0), spread = sb_baseline_env_num("SB_LTX_BASELINE_SPREAD", 0);
@@ -2742,19 +2779,18 @@ static void sb_baseline_run(const char* trigger) {
     }
   }
   sb_baseline_state = 1;
-  struct stat st;
-  if (snprintf(p, sizeof(p), "%s/.capture-baseline", data) >= (int)sizeof(p)) { sb_baseline_state = 2; return; }
-  if (!lstat(p, &st) && S_ISREG(st.st_mode)) {
-    if (sb_baseline_marker_ok(p)) { sb_baseline_state = 2; return; }
-    // Another scope or epoch: stale. Gone before anything else, so a reseed does not trust it while this pass runs.
-    if (unlink(p)) { fprintf(stderr, "sproutd-baseline: a stale marker could not be removed\n"); sb_baseline_retry(2000, 0); return; }
-    sb_ltx_sync_dir(data);
-    fprintf(stderr, "sproutd-baseline: a marker of another scope or capture epoch removed (epoch %s)\n", sb_baseline_epoch());
-  }
-  sb_baseline_deadline_ms = 0;
-  long long budget = sb_baseline_env_num("SB_LTX_BASELINE_MS", 4000);
-  if (budget > 0) sb_baseline_deadline_ms = sb_baseline_clock_ms() + budget;
-  sb_baseline_max_bytes = sb_baseline_env_num("SB_LTX_BASELINE_MAX_BYTES", 256LL << 20);
+  // The host kills a worker that spends its request CPU limit (SB_CPU_LIMIT_MS, the host's cpu-ms) without answering, and the pass runs inside a
+  // request. So the CPU budget is a share of that limit: no new file after 40% of it, a base image stopped at 70%, a file started only if it fits
+  // alone in 50% at the measured rate. The wall budget is for a slow disk.
+  long long limit = sb_baseline_env_num("SB_CPU_LIMIT_MS", 2000);
+  if (limit <= 0) limit = 2000;
+  long long cpu_budget = sb_baseline_env_num("SB_LTX_BASELINE_MS", limit * 4 / 10), wall_budget = sb_baseline_env_num("SB_LTX_BASELINE_WALL_MS", 4000);
+  long long hard = limit * 7 / 10 > cpu_budget ? limit * 7 / 10 : cpu_budget, cpu_now = sb_cpu_ms();
+  sb_baseline_deadline_ms = wall_budget > 0 ? sb_baseline_clock_ms() + wall_budget : 0;
+  sb_baseline_cpu_soft_ms = cpu_budget > 0 ? cpu_now + cpu_budget : 0;
+  sb_ltx_snapshot_cpu_stop = cpu_now + hard;
+  sb_ltx_snapshot_cut = 0;
+  sb_baseline_max_bytes = sb_baseline_env_num("SB_LTX_BASELINE_MAX_BYTES", SB_BASELINE_US_PER_MIB ? (limit * 500 / SB_BASELINE_US_PER_MIB) << 20 : 256LL << 20);
   sb_baseline_skipped = 0;
   sb_baseline_fresh = 0;
   int count = 0, bad = 0;
@@ -2762,13 +2798,20 @@ static void sb_baseline_run(const char* trigger) {
   else bad = sb_baseline_one(p, &count);
   if (!bad && snprintf(p, sizeof(p), "%s/d1", data) < (int)sizeof(p)) bad = sb_baseline_dir(p, 0, &count);
   if (!bad && snprintf(p, sizeof(p), "%s/do-sql", data) < (int)sizeof(p)) bad = sb_baseline_dir(p, 1, &count);
-  sb_baseline_deadline_ms = 0;
+  sb_baseline_deadline_ms = sb_baseline_cpu_soft_ms = 0;
+  sb_ltx_snapshot_cpu_stop = 0;
   if (bad == -2) {
     fprintf(stderr, "sproutd-baseline: time budget spent after %d databases; the pass continues later, no marker yet\n", count);
     sb_baseline_retry(1000, sb_baseline_fresh > 0);
     return;
   }
   if (bad) {
+    if (sb_ltx_snapshot_cut) {
+      // The estimate was wrong for this file: trying it again would spend the same CPU, so the pass is over (no marker), like a file over the size limit.
+      fprintf(stderr, "sproutd-baseline: a base image would spend more CPU than the request limit allows (SB_CPU_LIMIT_MS %lld); stopped after %d databases, no marker written\n", limit, count);
+      sb_baseline_state = 2;
+      return;
+    }
     fprintf(stderr, "sproutd-baseline: the baseline pass failed after %d databases; no marker written\n", count);
     sb_baseline_retry(2000, 0);
     return;
