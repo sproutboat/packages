@@ -69,6 +69,7 @@ int main(int argc, char** argv) {
     if (!strcmp(cmd, "quit")) break;
     if (!strcmp(cmd, "hold")) { printf("%llu\\n", (unsigned long long)sb_commit_hold); continue; }
     if (!strcmp(cmd, "seq")) { printf("%llu\\n", (unsigned long long)sb_commit_seq); continue; }
+    if (!strcmp(cmd, "cpu")) { printf("%lld\\n", sb_cpu_ms()); continue; }
     if (!strcmp(cmd, "state")) { printf("%d %d\\n", sb_baseline_state, sb_baseline_v1); continue; }
     path_of(p, kind, name);
     if (!strcmp(cmd, "open")) { printf("%d\\n", sb_db_for(p)); continue; }
@@ -198,6 +199,43 @@ async function assertSnapshot(spool: string, db: string, label: string) {
   await rm(out);
 }
 const marker = (dir: string) => join(dir, "data/.capture-baseline");
+
+// S12_MEASURE=MIB[,MIB...] (and S12_PAGE_SIZES=4096,512): CPU of one base image per MiB on this machine, for SB_BASELINE_US_PER_MIB. Not a test.
+if (process.env.S12_MEASURE) {
+  const pageSizes = (process.env.S12_PAGE_SIZES ?? "4096").split(",").map(Number);
+  for (const pageSize of pageSizes)
+    for (const mib of process.env.S12_MEASURE.split(",").map(Number)) {
+      const rows: number[] = [];
+      for (let rep = 0; rep < 3; rep++) {
+        const dir = await fresh();
+        const path = join(dir, "data/d1/Big.sqlite");
+        const db = new Database(path, { create: true });
+        db.exec(`PRAGMA page_size=${pageSize}; PRAGMA journal_mode=WAL; CREATE TABLE t(x)`);
+        const rowBytes = Math.max(pageSize / 2, 200);
+        db.exec(
+          `INSERT INTO t SELECT randomblob(${rowBytes}) FROM (WITH RECURSIVE c(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM c WHERE i<${Math.ceil((mib * 1048576) / (rowBytes + 8))}) SELECT i FROM c)`,
+        );
+        db.close();
+        const size = (await stat(path)).size;
+        if (process.env.S12_COLD) {
+          // The file's pages out of the page cache (GNU dd, after the data is on disk), as for a database that has not been read for a while.
+          Bun.spawnSync(["sync", path]);
+          Bun.spawnSync(["dd", `if=${path}`, "iflag=nocache", "count=0", "status=none"]);
+        }
+        const d = await spawn(dir, [], { SB_LTX_BASELINE: "" });
+        const before = Number(await d.send("cpu")),
+          start = performance.now();
+        assert(Number(await d.send("open d1 Big")) >= 0);
+        rows.push(((Number(await d.send("cpu")) - before) * 1000) / (size / 1048576));
+        if (rep === 2) console.log(`  ${mib} MiB wall ${(performance.now() - start).toFixed(0)} ms`);
+        await d.quit();
+        await rm(dir, { recursive: true, force: true });
+      }
+      console.log(`page ${pageSize} ${mib} MiB: us/MiB ${rows.map((r) => r.toFixed(0)).join(" ")}`);
+    }
+  await rm(work, { recursive: true, force: true });
+  process.exit(0);
+}
 
 try {
   // 1. The runtime exports the capability the host checks for.
@@ -471,17 +509,17 @@ try {
     assert(Number(await d.send("open d1 Fresh")) >= 0);
     assert.equal(await d.send("state"), "3 1", "waiting: cut by the budget");
     assert(!(await exists(marker(dir))), "a cut pass writes no marker");
+    // The app keeps its handle open the whole time (no close, no reopen): its later calls on it still continue the pass (review 093, N1).
     for (let i = 0; i < 12 && (await d.send("state")) !== "2 1"; i++) {
       await Bun.sleep(60);
-      await d.send("close d1 Fresh");
-      await d.send("open d1 Fresh");
+      assert.match(await d.send("sql d1 Fresh SELECT 1"), /^0 /);
     }
-    assert.equal(await d.send("state"), "2 1", "continued at later opens and finished");
+    assert.equal(await d.send("state"), "2 1", "continued at later calls on an open handle and finished");
     const err = await d.quit();
     assert.match(err, /time budget spent after \d+ databases/);
     assert(await exists(marker(dir)), "finished: marker");
     for (let i = 0; i < 6; i++) assert(await exists(join(dir, "spool/d1/D" + i)), "D" + i + " is in the spool");
-    console.log("PASS baseline: a pass cut by its time budget continues at later opens and finishes");
+    console.log("PASS baseline: a pass cut by its time budget continues at later calls on an open handle and finishes");
   }
 
   // 14. F6: a file over the size limit is left to the app's own capture; the pass snapshots the rest and writes no marker.
@@ -523,6 +561,95 @@ try {
     assert.match(await e.quit(), /[45] databases snapshotted/);
     assert(await exists(marker(dir)));
     console.log("PASS baseline: paced by the app's offset in the spread");
+  }
+  // 16. N1: a paced app that keeps its handle open past its slot still gets the pass (it never reopens anything).
+  {
+    const dir = await fresh();
+    seedExisting(dir);
+    const at = String(Math.floor(Date.now() / 1000) + 2);
+    const d = await spawn(dir, [], { SB_LTX_BASELINE_AT: at, SB_LTX_BASELINE_SPREAD: "1" });
+    assert(Number(await d.send("open d1 Fresh")) >= 0);
+    assert.equal(await d.send("state"), "3 1", "before its slot");
+    assert.match(await d.send("sql d1 Fresh CREATE TABLE IF NOT EXISTS t(x)"), /^0 /);
+    assert(!(await exists(marker(dir))));
+    await Bun.sleep(2300);
+    assert.match(await d.send("sql d1 Fresh SELECT 1"), /^0 /, "the same open handle, long after the slot");
+    assert.equal(await d.send("state"), "2 1");
+    assert.match(await d.quit(), /[45] databases snapshotted/);
+    assert(await exists(marker(dir)), "marker, though the app never opened a second database");
+    assert(await exists(join(dir, "spool/d1/Dormant")));
+    console.log("PASS baseline: a paced pass runs at the next call on a handle the app already holds");
+  }
+
+  // 17. N3: a stale marker is removed at once, before the app's slot, not when the pass finally runs.
+  {
+    const dir = await fresh();
+    seedExisting(dir);
+    const first = await spawn(dir, [], { SB_LTX_EPOCH: "3" });
+    assert(Number(await first.send("open d1 Fresh")) >= 0);
+    await first.quit();
+    assert(await exists(marker(dir)));
+    const future = String(Math.floor(Date.now() / 1000) + 3600);
+    const d = await spawn(dir, [], { SB_LTX_EPOCH: "4", SB_LTX_BASELINE_AT: future, SB_LTX_BASELINE_SPREAD: "60" });
+    assert(Number(await d.send("open d1 Fresh")) >= 0);
+    assert.equal(await d.send("state"), "3 1", "paced: its slot is an hour away");
+    assert(!(await exists(marker(dir))), "the epoch-3 marker is gone at the first open, not at the slot");
+    assert.match(await d.quit(), /another scope or capture epoch removed \(epoch 4\)/);
+    // A current marker is not touched by a paced app.
+    const keep = await spawn(dir, [], { SB_LTX_EPOCH: "4" });
+    assert(Number(await keep.send("open d1 Fresh")) >= 0);
+    await keep.quit();
+    assert(await exists(marker(dir)));
+    const paced = await spawn(dir, [], { SB_LTX_EPOCH: "4", SB_LTX_BASELINE_AT: future, SB_LTX_BASELINE_SPREAD: "60" });
+    assert(Number(await paced.send("open d1 Fresh")) >= 0);
+    assert.equal(await paced.send("state"), "2 1", "a current marker ends the pass before pacing");
+    await paced.quit();
+    assert(await exists(marker(dir)));
+    console.log("PASS baseline: a stale marker is removed before pacing, a current one ends the pass");
+  }
+
+  // 18. N2: the pass is budgeted in CPU against the request limit. A file that alone would not fit is skipped, a file the estimate lets through but that spends the
+  // hard stop is cut inside its base image (the process lives and the pass is over), and the process's CPU stays under the limit either way.
+  {
+    const dir = await fresh();
+    seedExisting(dir);
+    const big = new Database(join(dir, "data/d1/Big.sqlite"), { create: true });
+    big.exec("PRAGMA journal_mode=WAL; CREATE TABLE t(x)");
+    big.exec(
+      "INSERT INTO t SELECT randomblob(1000) FROM (WITH RECURSIVE c(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM c WHERE i<65000) SELECT i FROM c)",
+    );
+    big.close();
+    const size = (await stat(join(dir, "data/d1/Big.sqlite"))).size;
+    assert(size > 60 * 1024 * 1024, "a 60+ MiB database");
+    // The size limit is left off by a huge override, so only the in-snapshot stop can end it: limit 100 ms, stop at 70 ms.
+    const d = await spawn(dir, ["hook", "gate"], {
+      SB_LTX_GATE: "1",
+      SB_CPU_LIMIT_MS: "100",
+      SB_LTX_BASELINE_MAX_BYTES: String(2 ** 40),
+      SB_LTX_BASELINE_WALL_MS: "0",
+      SB_LTX_BASELINE_RETRY_MS: "20",
+    });
+    const before = Number(await d.send("cpu"));
+    assert(Number(await d.send("open d1 Fresh")) >= 0, "the app's own open works");
+    // The big file is left for a later attempt when it does not fit the CPU left (it may come after the small ones), then it is first and gets cut.
+    for (let i = 0; i < 20 && (await d.send("state")) !== "2 1"; i++) {
+      await Bun.sleep(60);
+      assert.match(await d.send("sql d1 Fresh SELECT 1"), /^0 /);
+    }
+    const spent = Number(await d.send("cpu")) - before;
+    assert.equal(await d.send("state"), "2 1", "over: a cut base image is not retried");
+    assert(spent < 100 + 80, "the pass stopped near its CPU stop (spent " + spent + " ms for a limit of 100)");
+    const err = await d.quit();
+    assert.match(err, /a base image would spend more CPU than the request limit allows \(SB_CPU_LIMIT_MS 100\)/);
+    assert.doesNotMatch(err, /NOTE/);
+    assert(!(await exists(marker(dir))));
+    // Without the override the same file is over the size limit derived from the limit and is skipped before it costs anything.
+    const e = await spawn(dir, ["hook", "gate"], { SB_LTX_GATE: "1", SB_CPU_LIMIT_MS: "100" });
+    assert(Number(await e.send("open d1 Fresh")) >= 0);
+    const err2 = await e.quit();
+    assert.match(err2, /Big\.sqlite is \d+ bytes, over the limit of \d+: not snapshotted by the pass/);
+    assert.match(err2, /1 too large for the pass; no marker written/);
+    console.log("PASS baseline: the pass stays under the request CPU limit (skip by size, cut inside a base image)");
   }
   console.log("native-storage-s12: all passed");
 } finally {
