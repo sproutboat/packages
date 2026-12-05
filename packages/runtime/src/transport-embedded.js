@@ -227,6 +227,16 @@ static int sb_ltx_fsync(int fd) {
   sb_ltx_stat_fsyncs++;
   return fsync(fd);
 }
+// Page cache of a file the capture wrote once it is on disk: a base image is read back only by the shipper (once, or never with the store away), yet the page cache it fills is
+// charged to the app's memory.max. At 450 apps in a 3,072M scope with capture on, the spool's pages were 102 MiB of the 224 MiB the scope was charged over capture off (storage S12c);
+// dropping them is a hint, so a failure is ignored. Where the C library has no posix_fadvise (the macOS regressions) it does nothing.
+static void sb_ltx_drop_cache(int fd) {
+#ifdef POSIX_FADV_DONTNEED
+  posix_fadvise(fd, 0, 0, POSIX_FADV_DONTNEED);
+#else
+  (void)fd;
+#endif
+}
 static void sb_ltx_owed_clear(sb_ltx_file *w) {
   for (int i = 0; i < sb_ltx_owed_n; i++)
     if (sb_ltx_owed_files[i] == w) {
@@ -936,6 +946,8 @@ static int sb_ltx_finish(sb_ltx_writer *w, uint64_t checksum, int durable) {
     return -1;
   if (!durable)
     sb_ltx_writeback(fileno(w->out));
+  else
+    sb_ltx_drop_cache(fileno(w->out));
   sb_ltx_phase("ltx-fsynced");
   return 0;
 }
@@ -2711,6 +2723,9 @@ static int sb_baseline_one(const char* path, int* count) {
   sb_baseline_fresh++;
   if (sb_db_close(idx)) return -1;
   sb_baseline_done_add(path);
+  // A database the pass opened only to snapshot it (the app may never use it) does not stay in the page cache.
+  int dropped = open(path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+  if (dropped >= 0) { sb_ltx_drop_cache(dropped); close(dropped); }
   return 0;
 }
 static int sb_baseline_dir(const char* dir, int depth, int* count) {
