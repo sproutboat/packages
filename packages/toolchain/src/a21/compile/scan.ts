@@ -10,6 +10,7 @@ import {
   realpathSync,
   renameSync,
   rmSync,
+  statSync,
   utimesSync,
   writeFileSync,
   writeSync,
@@ -74,8 +75,13 @@ export interface ScanOptions {
   stopFile?: string;
   /** The per-program compile limit, in seconds. */
   timeoutSeconds: number;
-  /** Tell the compiler's JavaScriptCore how much RAM it may assume (`SPROUTD_COMPILE_RAM_MB`), so it collects earlier. */
+  /**
+   * Tell the compiler's JavaScriptCore how much RAM it may assume (`SPROUTD_COMPILE_RAM_MB`), so it collects earlier.
+   * It is applied only to a program source of `compileRamMinBytes` or more (see `compileRamHint`).
+   */
   compileRamMb?: number;
+  /** The smallest program source, in bytes, that gets the hint. Default `COMPILE_RAM_HINT_MIN_BYTES`; 0 gives every program the hint. */
+  compileRamMinBytes?: number;
   environment: Readonly<Record<string, string | undefined>>;
   onRow?: (row: ScanRow) => void;
 }
@@ -93,6 +99,21 @@ export interface ScanSummary {
   frozenABI: string;
   cacheKey: string;
   scope: string;
+}
+
+/**
+ * The smallest program source (the generated file, bytes) that gets the RAM hint. Below it the hint costs 1.0 to 1.7 s of Porffor time for
+ * 75 to 170 MiB that a 2 GiB Machine does not need (hello, 311 KB, and risulta, 791 KB); above it (Alchemy, 2.1 MB) memory is what is short.
+ */
+export const COMPILE_RAM_HINT_MIN_BYTES = 1_500_000;
+
+/** The RAM hint, in MB, for a program source of `sourceBytes`: `ramMb` when the source is large enough, otherwise none. */
+export function compileRamHint(
+  ramMb: number | undefined,
+  sourceBytes: number,
+  minBytes: number = COMPILE_RAM_HINT_MIN_BYTES,
+): number | undefined {
+  return ramMb !== undefined && ramMb > 0 && sourceBytes >= minBytes ? ramMb : undefined;
 }
 
 const MARKER = "globalThis.__sbCompat = ";
@@ -259,7 +280,7 @@ export async function scanPrograms(options: ScanOptions): Promise<{ rows: ScanRo
   const templateWorker = readFileSync(join(frozen, "app-0/worker.js"), "utf8");
   if (templateWorker.split(ANCHOR).length !== 2)
     throw new Error("the template worker has no single /runtime-init anchor");
-  const compilerEnv = (app: string): CompilerEnvironment => {
+  const compilerEnv = (app: string, sourceBytes: number): CompilerEnvironment => {
     const env: CompilerEnvironment = {};
     for (const name of ["PATH", "TMPDIR"]) {
       const value = options.environment[name];
@@ -267,8 +288,8 @@ export async function scanPrograms(options: ScanOptions): Promise<{ rows: ScanRo
     }
     env.SB_DYNAMIC_META = join(app, "metadata.json");
     if (Array.isArray(expected.pinnedGlobals)) env.SB_GLOBALS_PIN = pythonJson(expected.pinnedGlobals);
-    if (options.compileRamMb !== undefined && options.compileRamMb > 0)
-      env.BUN_JSC_forceRAMSize = String(options.compileRamMb * 1048576);
+    const ramMb = compileRamHint(options.compileRamMb, sourceBytes, options.compileRamMinBytes);
+    if (ramMb !== undefined) env.BUN_JSC_forceRAMSize = String(ramMb * 1048576);
     return env;
   };
   const bun = Bun.which(options.bun, { PATH: options.environment.PATH ?? "" }) ?? options.bun;
@@ -331,7 +352,10 @@ export async function scanPrograms(options: ScanOptions): Promise<{ rows: ScanRo
     const reason = `the compile timed out after ${options.timeoutSeconds} s (raise SPROUTD_COMPAT_TIMEOUT_S, or give the build more CPU)`;
     const outcome = await runCompiler(
       command,
-      compilerEnv(app),
+      compilerEnv(
+        app,
+        spec.generated !== undefined ? statSync(spec.generated).size : statSync(join(app, "worker.js")).size,
+      ),
       options.cwd,
       join(app, "compile.log"),
       options.timeoutSeconds,
