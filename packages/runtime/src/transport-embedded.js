@@ -975,6 +975,19 @@ static int sb_ltx_publish(const char *tmp, const char *final, const char *dir, i
   return 0;
 }
 static int sb_ltx_names(sb_ltx_state *s, uint64_t txid, char *tmp, char *final, char *dir);
+// A captured commit's file is written without an fsync (S1b), so only its writeback is started (sb_ltx_writeback) and its pages stay in the page cache until something
+// drops them: at 450 apps, the first request of each wrote about 150 KiB of them, 98 MiB charged to the scope (storage S12c). The file two commits back has had its writeback
+// for a while (a page still under writeback is simply kept by the kernel), so that one is dropped; the last two stay. A hint: a missing file or an error changes nothing.
+static void sb_ltx_drop_commit(sb_ltx_state *s, uint64_t id) {
+  char tmp[SB_LTX_PATH], final[SB_LTX_PATH], dir[SB_LTX_PATH];
+  if (id < 1 || sb_ltx_names(s, id, tmp, final, dir))
+    return;
+  int fd = open(final, O_RDONLY | O_CLOEXEC);
+  if (fd < 0)
+    return;
+  sb_ltx_drop_cache(fd);
+  close(fd);
+}
 // Make every captured LTX file above synced_txid durable: one fsync per file and one for the directory. They are
 // written and linked without a sync (S1b) because the WAL, synced at commit, holds the same frames until a checkpoint
 // discards them; this is the price, paid once per checkpoint, and it comes before the clean record that claims them.
@@ -989,6 +1002,8 @@ static int sb_ltx_sync_ltx(sb_ltx_state *s) {
     if (fd < 0)
       return -1;
     int rc = sb_ltx_fsync(fd);
+    if (!rc)
+      sb_ltx_drop_cache(fd); // on disk now: its pages are not needed again by this process
     if (close(fd) && !rc)
       rc = -1;
     if (rc)
@@ -1340,6 +1355,8 @@ static int sb_ltx_capture(sb_ltx_state *s, uint32_t frames) {
   if (!rc) {
     s->checkpointed = 0;
     s->txid++;
+    if (s->txid > 2)
+      sb_ltx_drop_commit(s, s->txid - 2);
     s->commit = commit;
     s->offset = 32 + (uint64_t)frames * (ps + 24);
     s->checksum = checksum;
