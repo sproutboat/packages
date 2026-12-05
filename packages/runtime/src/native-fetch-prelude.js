@@ -16934,6 +16934,8 @@ function __sbR2Transfer(request, target) {
 }
 
 globalThis.__sbEntry = function (handlers, request) {
+  // Storage S12d (F1): the baseline pass budgets its CPU from the request's start; a no-op unless capture's baseline pass is on for this process.
+  __sbRequestBegin();
   if (__sbR2TransferOn) {
     const ticket = __sbR2TransferTarget(request);
     // Through the same finish as the app's answer (promise, then a stream body is sent as it is read).

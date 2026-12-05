@@ -70,6 +70,8 @@ int main(int argc, char** argv) {
     if (!strcmp(cmd, "hold")) { printf("%llu\\n", (unsigned long long)sb_commit_hold); continue; }
     if (!strcmp(cmd, "seq")) { printf("%llu\\n", (unsigned long long)sb_commit_seq); continue; }
     if (!strcmp(cmd, "cpu")) { printf("%lld\\n", sb_cpu_ms()); continue; }
+    if (!strcmp(cmd, "req")) { sb_request_begin(); puts("0"); continue; }
+    if (!strcmp(cmd, "burn")) { long long until = sb_cpu_ms() + atoll(kind); volatile unsigned long x = 0; while (sb_cpu_ms() < until) x++; puts("0"); continue; }
     if (!strcmp(cmd, "state")) { printf("%d %d\\n", sb_baseline_state, sb_baseline_v1); continue; }
     path_of(p, kind, name);
     if (!strcmp(cmd, "open")) { printf("%d\\n", sb_db_for(p)); continue; }
@@ -650,6 +652,133 @@ try {
     assert.match(err2, /Big\.sqlite is \d+ bytes, over the limit of \d+: not snapshotted by the pass/);
     assert.match(err2, /1 too large for the pass; no marker written/);
     console.log("PASS baseline: the pass stays under the request CPU limit (skip by size, cut inside a base image)");
+  }
+
+  const bigDb = (path: string, pageSize: number, rows: number) => {
+    const db = new Database(path, { create: true });
+    db.exec(`PRAGMA page_size=${pageSize}; PRAGMA journal_mode=WAL; CREATE TABLE t(x)`);
+    db.exec(
+      `INSERT INTO t SELECT randomblob(1000) FROM (WITH RECURSIVE c(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM c WHERE i<${rows}) SELECT i FROM c)`,
+    );
+    db.close();
+  };
+
+  // 19. F1: the pass budgets from the request's start. A request that has already spent its share leaves the pass for another request, and that is neither a failed
+  // try (ten hot requests do not use up the eight tries) nor a cut; a cheap request then runs it.
+  {
+    const dir = await fresh();
+    seedExisting(dir);
+    const d = await spawn(dir, ["hook", "gate"], {
+      SB_LTX_GATE: "1",
+      SB_CPU_LIMIT_MS: "200",
+      SB_LTX_BASELINE_RETRY_MS: "20",
+      SB_LTX_BASELINE_WALL_MS: "0",
+    });
+    for (let i = 0; i < 10; i++) {
+      assert.equal(await d.send("req"), "0");
+      assert.equal(await d.send("burn 100"), "0"); // 100 of the limit's 200 ms: past the 40% share
+      await Bun.sleep(30);
+      assert.match(await d.send("sql d1 Fresh CREATE TABLE IF NOT EXISTS t(x)"), /^0 /);
+      assert.equal(await d.send("state"), "3 1", "a hot request leaves the pass waiting (round " + i + ")");
+    }
+    assert(!(await exists(marker(dir))));
+    assert.equal(await d.send("req"), "0");
+    await Bun.sleep(30);
+    assert.match(await d.send("sql d1 Fresh SELECT 1"), /^0 /);
+    assert.equal(await d.send("state"), "2 1", "a cheap request runs the pass");
+    const err = await d.quit();
+    assert.match(err, /the request has already spent \d+ ms of CPU \(limit 200\); the pass waits for another request/);
+    assert.doesNotMatch(err, /giving up/);
+    assert.match(
+      err,
+      /NOTE baseline \d+/,
+      "the host is told the pass is done once it ran (the host writes the marker)",
+    );
+    console.log("PASS baseline: a request that already spent its CPU share defers the pass without using up its tries");
+  }
+  // The first file too: a request with some CPU spent defers a file whose estimate does not fit what is left, and a request with none gets it.
+  {
+    const dir = await fresh();
+    seedExisting(dir);
+    bigDb(join(dir, "data/d1/Big.sqlite"), 4096, 65000);
+    const d = await spawn(dir, ["hook", "gate"], {
+      SB_LTX_GATE: "1",
+      SB_CPU_LIMIT_MS: "200",
+      SB_LTX_BASELINE_MAX_BYTES: String(2 ** 40),
+      SB_LTX_BASELINE_RETRY_MS: "20",
+      SB_LTX_BASELINE_WALL_MS: "0",
+    });
+    assert.equal(await d.send("req"), "0");
+    assert.equal(await d.send("burn 50"), "0"); // under the 40% share, so the pass starts, but Big (est. 500+ ms) cannot fit in what is left
+    assert(Number(await d.send("open d1 Fresh")) >= 0);
+    assert.equal(await d.send("state"), "3 1", "the big file waits for a request with room");
+    await Bun.sleep(30);
+    assert.equal(await d.send("req"), "0");
+    const before = Number(await d.send("cpu"));
+    assert.match(await d.send("sql d1 Fresh SELECT 1"), /^0 /);
+    const spent = Number(await d.send("cpu")) - before;
+    assert.equal(
+      await d.send("state"),
+      "2 1",
+      "first in a cheap request: taken, and cut inside the image at the hard stop",
+    );
+    assert(
+      spent < 140 + 80,
+      "the pass stopped near its stop, counted from the request (spent " + spent + " ms for a limit of 200)",
+    );
+    const err = await d.quit();
+    assert.doesNotMatch(err, /giving up/);
+    assert.match(err, /a base image would spend more CPU than the request limit allows \(SB_CPU_LIMIT_MS 200\)/);
+    console.log(
+      "PASS baseline: a first file that does not fit what the request has left waits; in a cheap request it is cut at the hard stop",
+    );
+  }
+
+  // 20. F2: a cpu-ms too small for the pass (below 50) skips it, and a small one gets a size limit in proportion (never 0, which would mean none).
+  {
+    const dir = await fresh();
+    seedExisting(dir);
+    const d = await spawn(dir, ["hook", "gate"], { SB_LTX_GATE: "1", SB_CPU_LIMIT_MS: "10" });
+    assert(Number(await d.send("open d1 Fresh")) >= 0);
+    assert.equal(await d.send("state"), "2 1");
+    const err = await d.quit();
+    assert.match(err, /the app's cpu-ms \(10\) is below 50, too small for the baseline pass; not run, no marker/);
+    assert(!(await exists(marker(dir))));
+    const dir2 = await fresh();
+    seedExisting(dir2);
+    bigDb(join(dir2, "data/d1/Five.sqlite"), 4096, 5000);
+    const e = await spawn(dir2, ["hook", "gate"], { SB_LTX_GATE: "1", SB_CPU_LIMIT_MS: "60" });
+    assert(Number(await e.send("open d1 Fresh")) >= 0);
+    const err2 = await e.quit();
+    assert.match(err2, /Five\.sqlite is \d+ bytes, over the limit of 3932160: not snapshotted by the pass/);
+    console.log("PASS baseline: a tiny cpu-ms skips the pass, a small one gets a proportional size limit");
+  }
+  // F2: the CPU stop is read about once per MiB, also at 64 KiB pages (it was every 256 pages, 16 MiB, ~85 ms of CPU).
+  {
+    const dir = await fresh();
+    seedExisting(dir);
+    bigDb(join(dir, "data/d1/Big.sqlite"), 65536, 65000);
+    const d = await spawn(dir, ["hook", "gate"], {
+      SB_LTX_GATE: "1",
+      SB_CPU_LIMIT_MS: "100",
+      SB_LTX_BASELINE_MAX_BYTES: String(2 ** 40),
+      SB_LTX_BASELINE_WALL_MS: "0",
+      SB_LTX_BASELINE_RETRY_MS: "20",
+    });
+    const before = Number(await d.send("cpu"));
+    assert(Number(await d.send("open d1 Fresh")) >= 0);
+    for (let i = 0; i < 20 && (await d.send("state")) !== "2 1"; i++) {
+      await Bun.sleep(60);
+      assert.match(await d.send("sql d1 Fresh SELECT 1"), /^0 /);
+    }
+    const spent = Number(await d.send("cpu")) - before;
+    assert.equal(await d.send("state"), "2 1");
+    assert(
+      spent < 70 + 50,
+      "a 64 KiB-page image is cut within ~1 MiB of the stop (spent " + spent + " ms for a stop at 70)",
+    );
+    assert.match(await d.quit(), /a base image would spend more CPU than the request limit allows/);
+    console.log("PASS baseline: the CPU stop is read about once per MiB at 64 KiB pages too");
   }
   console.log("native-storage-s12: all passed");
 } finally {
