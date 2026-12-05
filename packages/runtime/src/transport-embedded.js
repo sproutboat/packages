@@ -179,7 +179,10 @@ static int sb_ltx_owed_n, sb_ltx_defer_ok, sb_ltx_nodefer;
 // prelude enabled the gate for an app whose compatibility date reached the gate's date (sb_gate_op('e')), so every older app, the
 // standalone binary and the broker behave as before. sb_gate_skip is non-zero while a storage call that passed Cloudflare's
 // allowUnconfirmed runs: its commit is replicated but nothing waits for it.
-uint64_t sb_commit_seq, sb_commit_confirmed;
+// sb_commit_hold is the position a reply (and storage.sync(), and an outgoing call) must wait for: the last client commit. The baseline pass counts one
+// position in sb_commit_seq for its marker (the host waits for it), but nothing a client sees waits for that one: a slow or absent store must not hold every
+// reply of an app whose first request ran the pass.
+uint64_t sb_commit_seq, sb_commit_hold, sb_commit_confirmed;
 static int sb_gate_allowed, sb_gate_skip;
 static int sb_gate_on(void) {
   static int env = -1;
@@ -198,11 +201,11 @@ static unsigned long long sb_gate_op(const char *w) {
     sb_gate_allowed = 1;
     return sb_gate_on() ? 1 : 0;
   case 'p':
-    return sb_commit_seq;
+    return sb_commit_hold;
   case 'c':
     return sb_commit_confirmed;
   case 'b':
-    return sb_gate_on() && sb_commit_seq > sb_commit_confirmed ? 1 : 0;
+    return sb_gate_on() && sb_commit_hold > sb_commit_confirmed ? 1 : 0;
   case 'u':
     sb_gate_skip++;
     return 1;
@@ -1322,7 +1325,7 @@ static int sb_ltx_capture(sb_ltx_state *s, uint32_t frames) {
       // can read just the keys that were touched instead of every key of the app (the list is no longer only a hint for an app that
       // is gated: the store relies on a line for every commit that the gate counted).
       sb_ltx_dirty_line(s, 1);
-      sb_commit_seq++; // published and recorded: a barrier that reads the spool now sees it
+      sb_commit_hold = ++sb_commit_seq; // published and recorded: a barrier that reads the spool now sees it
     }
   }
 done:
@@ -2038,13 +2041,18 @@ static unsigned long sb_db_tick = 0;
 static int sb_db_last = -1;
 static int sb_is_do_sql(const char* path) { return strstr(path, "/do-sql/") != 0; }
 static int sb_db_close(int idx);
-// Storage S12 (design 059), the baseline pass: 0 not yet tried by this process, 1 running, 2 over (done, not applicable, or failed: not retried
-// in this process). Exported so the host refuses capture for a runtime that lacks it (the marker is the gate cloud's reseed waits for).
-static int sb_baseline_state;
+// Storage S12 (design 059), the baseline pass: 0 not yet tried by this process, 1 running, 2 over (done, not applicable, or given up: not retried in
+// this process), 3 waiting (paced, cut by its time budget, or failed: tried again at the next open after sb_baseline_next_ms, with a growing delay, at most
+// SB_BASELINE_TRIES times). Exported so the host refuses capture for a runtime that lacks it (the marker is the gate cloud's reseed waits for).
+static int sb_baseline_state, sb_baseline_tries;
+static long long sb_baseline_next_ms, sb_baseline_delay_ms;
+#define SB_BASELINE_TRIES 8
 int sb_baseline_v1 = 1;
 // Returns 1 when a host took the note; null or 0: nobody confirms anything here, so the runtime writes the marker itself.
 static int (*sb_baseline_hook)(const char* text, size_t length);
 static void sb_baseline_run(const char* path);
+static int sb_baseline_due(void);
+static void sb_baseline_done_free(void);
 
 // SQLite page caches (plan 016 section 5 as plan 018 phase 1 delivers it). Every database starts at 256 KiB. T is the
 // target for all of them together: SB_MEMORY_LIMIT / 8 (4 MiB at 32 MiB), none without a limit. Each database may
@@ -2325,13 +2333,14 @@ static int sb_db_for(const char* path) {
     }
   }
   // Storage S12: before the first captured file of this process opens, every database that already exists is snapshotted (the baseline pass).
-  if (sb_baseline_state == 0) {
+  if (sb_baseline_state == 0 || sb_baseline_state == 3) {
     const char* bv = getenv("SB_LTX_BASELINE");
     if (!bv || bv[0] != '1' || bv[1]) sb_baseline_state = 2;
-    else if (sb_owner_mode() == 1 && sb_ltx_scope() > 0 && sb_ltx_opted(path) > 0) {
+    else if (sb_owner_mode() == 1 && sb_ltx_scope() > 0 && sb_ltx_opted(path) > 0 && (sb_baseline_state == 0 || sb_baseline_due())) {
       // The pass runs under the app-wide owner lock (taken here, as the open below would), so no other worker commits to a file meanwhile.
       if (sb_owner_acquire_for(path) < 0) return -1;
       sb_baseline_run(path);
+      if (sb_baseline_state == 2) sb_baseline_done_free();
     }
   }
   sb_sqlite_boot();
@@ -2537,14 +2546,52 @@ static int sb_db_close_path(const char* path) {
 // ---- Storage S12: the baseline pass (design 059 S12; N3 of review 029; the gate of review 089) ----
 // Capture takes a file's first snapshot when a worker opens it, so a database no worker has opened since capture was turned on (a dormant
 // Durable Object, an unused D1 database) is in no log. Before the first captured file of this process opens, with SB_LTX_BASELINE=1 (the
-// host sets it with a capture scope and the owner lock) and no DATA/.capture-baseline, this pass opens every existing file of the scope's
+// host sets it with a capture scope and the owner lock) and no valid DATA/.capture-baseline, this pass opens every existing file of the scope's
 // kinds once (the open takes the base image into the spool), names it on the dirty list, and closes it (the clean position record). The
 // marker says the pass finished; cloud's reseed removes no live file of an app without it (hostrole/reseed.rs, N3).
-// The marker must not outrun the log: with the acknowledgement gate on, the pass counts one commit (sb_commit_seq) after the dirty lines,
-// so a reply that carries the position is held until the store has the baselines on two replicas, and the pass asks the host (the note
-// "baseline POSITION", 0 for none) to write the marker once that position is confirmed. Only the host hears the confirmation. With no host
-// (a standalone binary, the regressions) nothing confirms anything and the runtime writes the marker itself. A pass that fails on any file
-// writes no marker and is not retried by this process; the next worker tries again, and until one finishes no reseed removes a file.
+// The marker must not outrun the log. It is written only when the store has confirmed the baselines, so only with the acknowledgement gate on
+// for this app: the pass counts one position (sb_commit_seq, not sb_commit_hold: no client reply waits for it) after the dirty lines and asks the
+// host (the note "baseline POSITION", 0 when no database existed) to write the marker once that position is confirmed. An app without the gate
+// (a compatibility date before the gate's, a scope without the flag) gets the snapshots but no marker and no note: nothing confirms its
+// baselines, so a reseed keeps every file of it, as it did before S12. With no host (a standalone binary, the regressions) nothing confirms
+// anything and the runtime writes the marker itself.
+// The marker names what it covers: "capture-baseline 2", the scope (SB_LTX_SCOPE) and the capture epoch (SB_LTX_EPOCH, a counter the operator's
+// capture.conf carries, raised when capture goes off and on or the scope widens). A marker of another scope or epoch is stale: this pass
+// removes it first (so no reseed trusts it while the pass runs) and runs again.
+// The pass is bounded. It stops before a file when its time budget (SB_LTX_BASELINE_MS, default 4000) is spent, and skips a file larger than
+// SB_LTX_BASELINE_MAX_BYTES (default 256 MiB, which one request could not snapshot): progress is kept (a closed file resumes from its clean
+// position), no marker is written for a cut pass, and it is tried again at a later open, after a delay that doubles from 2 s to 5 min. It is paced:
+// from SB_LTX_BASELINE_AT (the epoch's start, unix seconds) an app becomes eligible after its own offset in SB_LTX_BASELINE_SPREAD seconds (a hash
+// of its data directory), so turning capture on does not make every app snapshot in the same minute. Until then the app serves, captured as usual.
+// A directory listing that errors fails the pass (a short marker would claim files it never saw).
+static const char* sb_baseline_epoch(void) {
+  const char* e = getenv("SB_LTX_EPOCH");
+  return e && *e ? e : "0";
+}
+static long long sb_baseline_clock_ms(void) {
+  struct timespec t;
+  clock_gettime(CLOCK_REALTIME, &t);
+  return (long long)t.tv_sec * 1000 + t.tv_nsec / 1000000;
+}
+static long long sb_baseline_env_num(const char* name, long long dflt) {
+  const char* v = getenv(name);
+  char* end = 0;
+  if (!v || !*v) return dflt;
+  long long n = strtoll(v, &end, 10);
+  return *end || n < 0 ? dflt : n;
+}
+static int sb_baseline_marker_ok(const char* path) {
+  char text[256], want[256];
+  int fd = open(path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+  if (fd < 0) return 0;
+  ssize_t n = read(fd, text, sizeof(text) - 1);
+  close(fd);
+  if (n <= 0) return 0;
+  text[n] = 0;
+  const char* scope = getenv("SB_LTX_SCOPE");
+  if (snprintf(want, sizeof(want), "capture-baseline 2\nscope %s\nepoch %s\n", scope ? scope : "", sb_baseline_epoch()) >= (int)sizeof(want)) return 0;
+  return strcmp(text, want) == 0;
+}
 static int sb_baseline_marker(const char* dir) {
   char tmp[SB_LTX_PATH], fin[SB_LTX_PATH];
   if (snprintf(tmp, sizeof(tmp), "%s/.capture-baseline.tmp", dir) >= (int)sizeof(tmp) ||
@@ -2552,44 +2599,130 @@ static int sb_baseline_marker(const char* dir) {
   unlink(tmp);
   int fd = open(tmp, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0644);
   if (fd < 0) return -1;
-  char text[128];
+  char text[256];
   const char* scope = getenv("SB_LTX_SCOPE");
-  int n = snprintf(text, sizeof(text), "capture-baseline 1\nscope %s\n", scope ? scope : "");
+  int n = snprintf(text, sizeof(text), "capture-baseline 2\nscope %s\nepoch %s\n", scope ? scope : "", sb_baseline_epoch());
   int ok = n > 0 && n < (int)sizeof(text) && write(fd, text, (size_t)n) == n && fsync(fd) == 0;
   close(fd);
   if (!ok || rename(tmp, fin)) { unlink(tmp); return -1; }
   return sb_ltx_sync_dir(dir);
 }
-// One existing file of the scope: open it as captured (the base image), name it on the dirty list, close it. -1: it could not be done.
+static long long sb_baseline_deadline_ms, sb_baseline_max_bytes;
+static int sb_baseline_skipped, sb_baseline_fresh;
+// The files this process has finished (snapshotted and closed, or found open), by path, so a pass that continues after a cut starts where it stopped
+// instead of at the first file again. An open-addressing table of strdup'd paths; freed when the pass is over.
+static char** sb_baseline_done;
+static size_t sb_baseline_done_cap, sb_baseline_done_n;
+static size_t sb_baseline_hash(const char* p) {
+  uint64_t h = 1469598103934665603ULL;
+  for (; *p; p++) h = (h ^ (unsigned char)*p) * 1099511628211ULL;
+  return (size_t)h;
+}
+static int sb_baseline_done_has(const char* path) {
+  if (!sb_baseline_done_cap) return 0;
+  for (size_t i = sb_baseline_hash(path) & (sb_baseline_done_cap - 1); sb_baseline_done[i]; i = (i + 1) & (sb_baseline_done_cap - 1))
+    if (!strcmp(sb_baseline_done[i], path)) return 1;
+  return 0;
+}
+static void sb_baseline_done_add(const char* path) {
+  if (sb_baseline_done_has(path)) return;
+  if ((sb_baseline_done_n + 1) * 2 > sb_baseline_done_cap) {
+    size_t cap = sb_baseline_done_cap ? sb_baseline_done_cap * 2 : 64;
+    char** table = (char**)calloc(cap, sizeof(char*));
+    if (!table) return;  // not remembered: the file is done again at the next attempt (cheap), never skipped wrongly
+    for (size_t j = 0; j < sb_baseline_done_cap; j++) {
+      if (!sb_baseline_done[j]) continue;
+      size_t i = sb_baseline_hash(sb_baseline_done[j]) & (cap - 1);
+      while (table[i]) i = (i + 1) & (cap - 1);
+      table[i] = sb_baseline_done[j];
+    }
+    free(sb_baseline_done);
+    sb_baseline_done = table;
+    sb_baseline_done_cap = cap;
+  }
+  char* copy = strdup(path);
+  if (!copy) return;
+  size_t i = sb_baseline_hash(copy) & (sb_baseline_done_cap - 1);
+  while (sb_baseline_done[i]) i = (i + 1) & (sb_baseline_done_cap - 1);
+  sb_baseline_done[i] = copy;
+  sb_baseline_done_n++;
+}
+static void sb_baseline_done_free(void) {
+  for (size_t i = 0; i < sb_baseline_done_cap; i++) free(sb_baseline_done[i]);
+  free(sb_baseline_done);
+  sb_baseline_done = 0;
+  sb_baseline_done_cap = sb_baseline_done_n = 0;
+}
+// One existing file of the scope: open it as captured (the base image), name it on the dirty list, close it. -1: it could not be done; -2: the
+// time budget is spent (nothing was started); a file over the size limit is counted in sb_baseline_skipped and left alone (0).
 static int sb_baseline_one(const char* path, int* count) {
   struct stat st;
   if (lstat(path, &st) || !S_ISREG(st.st_mode) || sb_ltx_opted(path) <= 0) return 0;
+  if (sb_baseline_done_has(path)) { (*count)++; return 0; }
+  // The first file of every attempt is always taken, so each attempt makes progress.
+  if (sb_baseline_deadline_ms && sb_baseline_fresh > 0 && sb_baseline_clock_ms() >= sb_baseline_deadline_ms) return -2;
+  if (sb_baseline_max_bytes && (long long)st.st_size > sb_baseline_max_bytes) {
+    fprintf(stderr, "sproutd-baseline: %s is %lld bytes, over the limit of %lld: not snapshotted by the pass\n", path, (long long)st.st_size, sb_baseline_max_bytes);
+    sb_baseline_skipped++;
+    return 0;
+  }
+  // A file the app already holds open (a pass that waited and runs at a later open) is captured since its open: it is named and left open.
+  for (int i = 0; i < sb_db_count; i++) {
+    if (!sb_dbs[i] || strcmp(sb_db_names[i], path)) continue;
+    if (sb_ltx_states[i].failed) return -1;
+    if (sb_ltx_states[i].db) sb_ltx_dirty_line(&sb_ltx_states[i], 1);
+    (*count)++;
+    sb_baseline_fresh++;
+    sb_baseline_done_add(path);
+    return 0;
+  }
   int idx = sb_db_for(path);
   if (idx < 0) return -1;
   if (sb_ltx_states[idx].db) sb_ltx_dirty_line(&sb_ltx_states[idx], 1);
   (*count)++;
-  return sb_db_close(idx) ? -1 : 0;
+  sb_baseline_fresh++;
+  if (sb_db_close(idx)) return -1;
+  sb_baseline_done_add(path);
+  return 0;
 }
 static int sb_baseline_dir(const char* dir, int depth, int* count) {
   DIR* d = opendir(dir);
   if (!d) return errno == ENOENT ? 0 : -1;
   int bad = 0;
-  for (struct dirent* e; !bad && (e = readdir(d));) {
+  for (;;) {
+    errno = 0;
+    struct dirent* e = readdir(d);
+    if (!e) {
+      if (errno) bad = -1;  // a listing cut short by an error is not a complete one
+      break;
+    }
     size_t n = strlen(e->d_name);
     char p[SB_LTX_PATH];
     if (e->d_name[0] == '.') continue;
-    if (snprintf(p, sizeof(p), "%s/%s", dir, e->d_name) >= (int)sizeof(p)) { bad = 1; break; }
+    if (snprintf(p, sizeof(p), "%s/%s", dir, e->d_name) >= (int)sizeof(p)) { bad = -1; break; }
     if (n > 7 && !strcmp(e->d_name + n - 7, ".sqlite")) bad = sb_baseline_one(p, count);
     else if (depth > 0) {
       struct stat st;
       if (!lstat(p, &st) && S_ISDIR(st.st_mode)) bad = sb_baseline_dir(p, depth - 1, count);
     }
+    if (bad) break;
   }
   closedir(d);
-  return bad ? -1 : 0;
+  return bad;
+}
+// 1 when a waiting pass may run now: its delay is over and, for a paced one, its slot has come.
+static int sb_baseline_due(void) { return sb_baseline_clock_ms() >= sb_baseline_next_ms; }
+// The pass is over for this process (state 2) or waits for a later open (state 3, with a delay that grows).
+// A pass cut by its budget after progress is not a failed try.
+static void sb_baseline_retry(long long first_ms, int progressed) {
+  first_ms = sb_baseline_env_num("SB_LTX_BASELINE_RETRY_MS", first_ms);
+  if (progressed) sb_baseline_delay_ms = 0;
+  if (!progressed && ++sb_baseline_tries >= SB_BASELINE_TRIES) { sb_baseline_state = 2; fprintf(stderr, "sproutd-baseline: giving up in this process after %d tries\n", sb_baseline_tries); return; }
+  sb_baseline_delay_ms = sb_baseline_delay_ms ? (sb_baseline_delay_ms * 2 > 300000 ? 300000 : sb_baseline_delay_ms * 2) : first_ms;
+  sb_baseline_next_ms = sb_baseline_clock_ms() + sb_baseline_delay_ms;
+  sb_baseline_state = 3;
 }
 static void sb_baseline_run(const char* trigger) {
-  sb_baseline_state = 1;
   char data[SB_LTX_PATH], p[SB_LTX_PATH];
   const char* env = getenv("SB_DATA_DIR");
   if (!env || !*env) env = getenv("SPROUTBOAT_DATA");
@@ -2598,20 +2731,63 @@ static void sb_baseline_run(const char* trigger) {
   } else if (sb_ltx_data_dir(trigger, data, sizeof(data))) { sb_baseline_state = 2; return; }
   size_t dl = strlen(data);
   while (dl > 1 && data[dl - 1] == '/') data[--dl] = 0;
+  // Pacing: the first time, an app waits for its own slot in the spread after the epoch began.
+  if (sb_baseline_state == 0) {
+    long long at = sb_baseline_env_num("SB_LTX_BASELINE_AT", 0), spread = sb_baseline_env_num("SB_LTX_BASELINE_SPREAD", 0);
+    if (at > 0 && spread > 0) {
+      uint32_t h = 2166136261u;
+      for (const char* c = data; *c; c++) h = (h ^ (unsigned char)*c) * 16777619u;
+      long long due = at * 1000 + (long long)(h % (uint32_t)spread) * 1000;
+      if (sb_baseline_clock_ms() < due) { sb_baseline_next_ms = due; sb_baseline_state = 3; return; }
+    }
+  }
+  sb_baseline_state = 1;
   struct stat st;
   if (snprintf(p, sizeof(p), "%s/.capture-baseline", data) >= (int)sizeof(p)) { sb_baseline_state = 2; return; }
-  if (!lstat(p, &st) && S_ISREG(st.st_mode)) { sb_baseline_state = 2; return; }
+  if (!lstat(p, &st) && S_ISREG(st.st_mode)) {
+    if (sb_baseline_marker_ok(p)) { sb_baseline_state = 2; return; }
+    // Another scope or epoch: stale. Gone before anything else, so a reseed does not trust it while this pass runs.
+    if (unlink(p)) { fprintf(stderr, "sproutd-baseline: a stale marker could not be removed\n"); sb_baseline_retry(2000, 0); return; }
+    sb_ltx_sync_dir(data);
+    fprintf(stderr, "sproutd-baseline: a marker of another scope or capture epoch removed (epoch %s)\n", sb_baseline_epoch());
+  }
+  sb_baseline_deadline_ms = 0;
+  long long budget = sb_baseline_env_num("SB_LTX_BASELINE_MS", 4000);
+  if (budget > 0) sb_baseline_deadline_ms = sb_baseline_clock_ms() + budget;
+  sb_baseline_max_bytes = sb_baseline_env_num("SB_LTX_BASELINE_MAX_BYTES", 256LL << 20);
+  sb_baseline_skipped = 0;
+  sb_baseline_fresh = 0;
   int count = 0, bad = 0;
-  if (snprintf(p, sizeof(p), "%s/store.sqlite", data) >= (int)sizeof(p) || sb_baseline_one(p, &count)) bad = 1;
-  if (!bad && snprintf(p, sizeof(p), "%s/d1", data) < (int)sizeof(p) && sb_baseline_dir(p, 0, &count)) bad = 1;
-  if (!bad && snprintf(p, sizeof(p), "%s/do-sql", data) < (int)sizeof(p) && sb_baseline_dir(p, 1, &count)) bad = 1;
-  sb_baseline_state = 2;
-  if (bad) {
-    fprintf(stderr, "sproutd-baseline: the baseline pass failed after %d databases; no marker written\n", count);
+  if (snprintf(p, sizeof(p), "%s/store.sqlite", data) >= (int)sizeof(p)) bad = -1;
+  else bad = sb_baseline_one(p, &count);
+  if (!bad && snprintf(p, sizeof(p), "%s/d1", data) < (int)sizeof(p)) bad = sb_baseline_dir(p, 0, &count);
+  if (!bad && snprintf(p, sizeof(p), "%s/do-sql", data) < (int)sizeof(p)) bad = sb_baseline_dir(p, 1, &count);
+  sb_baseline_deadline_ms = 0;
+  if (bad == -2) {
+    fprintf(stderr, "sproutd-baseline: time budget spent after %d databases; the pass continues later, no marker yet\n", count);
+    sb_baseline_retry(1000, sb_baseline_fresh > 0);
     return;
   }
+  if (bad) {
+    fprintf(stderr, "sproutd-baseline: the baseline pass failed after %d databases; no marker written\n", count);
+    sb_baseline_retry(2000, 0);
+    return;
+  }
+  if (sb_baseline_skipped) {
+    fprintf(stderr, "sproutd-baseline: %d databases snapshotted, %d too large for the pass; no marker written\n", count, sb_baseline_skipped);
+    sb_baseline_state = 2;
+    return;
+  }
+  sb_baseline_state = 2;
   uint64_t seq = 0;
-  if (count > 0 && sb_gate_on()) seq = ++sb_commit_seq;  // after the dirty lines: the position that proves them confirmed
+  if (sb_baseline_hook) {
+    if (!sb_gate_on()) {
+      // Nothing confirms the baselines of an app without the gate: no note, no marker (a reseed keeps every file of it).
+      fprintf(stderr, "sproutd-baseline: %d databases snapshotted; the acknowledgement gate is off for this app, so no marker is written\n", count);
+      return;
+    }
+    if (count > 0) seq = ++sb_commit_seq;  // after the dirty lines: the position that proves them confirmed (no reply waits for it)
+  }
   char text[48];
   int n = snprintf(text, sizeof(text), "baseline %llu", (unsigned long long)seq);
   if (!(sb_baseline_hook && sb_baseline_hook(text, (size_t)n)) && sb_baseline_marker(data)) {
