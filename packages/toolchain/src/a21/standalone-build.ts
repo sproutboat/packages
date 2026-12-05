@@ -1,9 +1,9 @@
-// The native build of a standalone binary: the compiler renders the split C units (`porffor c`); this compiles them with
-// the bridge (`native-fetch-a22.c`) and the server shim (`standalone-shim.ts`) and links them with the caller's native
-// objects and uSockets. Objects are content-cached in the units directory (the CLI keeps one per target and transport).
+// The native build of a standalone binary: compiles the split C units (`porffor c`), the bridge and the server shim, and links
+// them with the caller's native objects and uSockets. Objects are content-cached in the units directory, in a subdirectory
+// per set of compile flags.
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
 // @ts-expect-error Bun's text loader supplies a string.
 import bridgeSource from "./native-fetch-a22.c" with { type: "text" };
@@ -55,6 +55,9 @@ export async function patchUwsHttp10(uwsDir: string): Promise<void> {
   await applyUwsHttp10(uwsDir);
 }
 
+/** How many per-flags object directories a units directory keeps: a normal build, a release build and one spare. */
+export const OBJECT_CACHE_KEEP = 3;
+
 const sha = (s: string) => createHash("sha256").update(s).digest("hex").slice(0, 16);
 
 async function run(argv: string[], cwd?: string): Promise<void> {
@@ -68,6 +71,29 @@ async function run(argv: string[], cwd?: string): Promise<void> {
     throw new Error(
       `${argv.slice(0, 2).join(" ")} failed (${code}):\n${(err || out).trim().split("\n").slice(-20).join("\n")}`,
     );
+}
+
+/**
+ * Keep the `keep` most recently used per-flags object directories under `objRoot` (`current` always among them) and delete
+ * the rest, plus the loose objects older toolchains left directly in `objRoot`. Returns the names removed.
+ */
+export async function pruneObjectCache(objRoot: string, current: string, keep = OBJECT_CACHE_KEEP): Promise<string[]> {
+  const entries = await readdir(objRoot, { withFileTypes: true }).catch(() => []);
+  const removed: string[] = [];
+  const dirs: { name: string; used: number }[] = [];
+  for (const e of entries) {
+    if (!e.isDirectory()) {
+      // an object (or its stamp) from before the cache was split by flags: nothing reads it any more
+      await rm(join(objRoot, e.name), { force: true });
+      removed.push(e.name);
+    } else if (e.name !== current) dirs.push({ name: e.name, used: (await stat(join(objRoot, e.name))).mtimeMs });
+  }
+  dirs.sort((a, b) => b.used - a.used || a.name.localeCompare(b.name));
+  for (const d of dirs.slice(Math.max(0, keep - 1))) {
+    await rm(join(objRoot, d.name), { recursive: true, force: true });
+    removed.push(d.name);
+  }
+  return removed;
 }
 
 /** Compile, in parallel, every source whose content or flags changed; return the objects in order. */
@@ -88,8 +114,6 @@ export async function buildStandaloneA21(input: StandaloneBuildInput): Promise<v
   const log = input.log ?? (() => {});
   const O = `-O${input.optimize ?? 3}`;
   const units = resolve(input.unitsDir);
-  const objDir = join(units, "obj");
-  await mkdir(objDir, { recursive: true });
   prepareMainUnit(join(units, "porf__main.c"));
 
   // -ffp-contract=off as the alpha 19 chain's patchCompilerArgs (#235): no fused multiply-add, so a
@@ -121,6 +145,17 @@ export async function buildStandaloneA21(input: StandaloneBuildInput): Promise<v
     ...common,
     ...(input.extraCflags ?? []),
   ];
+  // One object directory per set of compile flags (and compilers): release (`-flto`) and normal builds no longer rebuild
+  // every object when the other one ran last. The unit stamp still checks the flags, so a collision could not reuse a wrong object.
+  const flagsKey = sha([input.cc, cflags, input.cxx, cxxflags].map((a) => a.join(" ")).join("\0"));
+  const flagsDir = `${O}${input.flto ? "-lto" : ""}-${flagsKey}`;
+  const objRoot = join(units, "obj");
+  const objDir = join(objRoot, flagsDir);
+  await mkdir(objDir, { recursive: true });
+  await utimes(objDir, new Date(), new Date()); // "last used", for the pruning
+  const pruned = await pruneObjectCache(objRoot, flagsDir);
+  if (pruned.length > 0)
+    log(`object cache: removed ${pruned.length} stale entr${pruned.length === 1 ? "y" : "ies"} (${pruned.join(", ")})`);
   const uSockets = join(input.uwsDir, "uSockets/uSockets.a");
   if (!existsSync(uSockets)) throw new Error(`no uSockets.a at ${uSockets}`);
 
