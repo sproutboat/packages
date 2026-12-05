@@ -28,6 +28,14 @@ const source = `
 #include <time.h>
 #include <errno.h>
 #define SB_MAX_DB 64
+// A listing that fails part way: TEST_READDIR_FAIL=N makes the Nth readdir call return NULL with errno EIO.
+static int test_readdir_calls;
+static struct dirent* test_readdir(DIR* d) {
+  const char* n = getenv("TEST_READDIR_FAIL");
+  if (n && ++test_readdir_calls == atoi(n)) { errno = EIO; return 0; }
+  return readdir(d);
+}
+#define readdir test_readdir
 static sqlite3* sb_dbs[SB_MAX_DB];
 static char sb_db_names[SB_MAX_DB][256];
 static int sb_db_count = 0;
@@ -59,6 +67,7 @@ int main(int argc, char** argv) {
     sscanf(line, "%15s %7s %199s%n", cmd, kind, name, &n);
     const char* rest = line + n; if (*rest == ' ') rest++;
     if (!strcmp(cmd, "quit")) break;
+    if (!strcmp(cmd, "hold")) { printf("%llu\\n", (unsigned long long)sb_commit_hold); continue; }
     if (!strcmp(cmd, "seq")) { printf("%llu\\n", (unsigned long long)sb_commit_seq); continue; }
     if (!strcmp(cmd, "state")) { printf("%d %d\\n", sb_baseline_state, sb_baseline_v1); continue; }
     path_of(p, kind, name);
@@ -217,7 +226,7 @@ try {
     );
     assert(await exists(marker(dir)), "the marker is written");
     const text = await readFile(marker(dir), "utf8");
-    assert.match(text, /^capture-baseline 1\nscope d1,store,do-sql\n$/);
+    assert.match(text, /^capture-baseline 2\nscope d1,store,do-sql\nepoch 0\n$/);
     assert.equal((await stat(marker(dir))).isFile(), true);
     assert(!(await exists(join(dir, "data/.capture-baseline.tmp"))));
     // Each existing file has a base image in its own spool, equal to the file as it was, and no spool of the volatile one.
@@ -290,6 +299,7 @@ try {
     assert.equal(await d.send("seq"), "0");
     assert.equal(await d.send("open d1 Fresh").then((s) => (Number(s) >= 0 ? "ok" : s)), "ok");
     assert.equal(await d.send("seq"), "1", "one commit counted for the whole pass, after the dirty lines");
+    assert.equal(await d.send("hold"), "0", "no client reply waits for the pass's position");
     const err = await d.quit();
     assert(
       !(await exists(marker(dir))),
@@ -364,6 +374,155 @@ try {
     assert.equal(Number(check.query("SELECT count(*) FROM t").values()[0][0]), 41, "the base plus the later commit");
     check.close();
     console.log("PASS baseline: a commit after the pass is in the same chain (41 rows restored)");
+  }
+
+  // 10. F1: a host is present but the gate is off for this app: the snapshots are taken, there is no note and no marker (nothing confirms them), even at position 0.
+  {
+    const dir = await fresh();
+    seedExisting(dir);
+    const d = await spawn(dir, ["hook"]);
+    assert(Number(await d.send("open d1 Fresh")) >= 0);
+    const err = await d.quit();
+    assert.doesNotMatch(err, /NOTE/, "no note: the host would write the marker at once");
+    assert.match(err, /4 databases snapshotted; the acknowledgement gate is off for this app, so no marker is written/);
+    assert(!(await exists(marker(dir))));
+    await assertSnapshot(
+      join(dir, "spool/d1/Dormant"),
+      join(dir, "data/d1/Dormant.sqlite"),
+      "the pass still snapshots",
+    );
+    const empty = await fresh();
+    const e = await spawn(empty, ["hook"]);
+    assert(Number(await e.send("open d1 Fresh")) >= 0);
+    assert.doesNotMatch(await e.quit(), /NOTE/, "an empty app without the gate gets no marker either");
+    console.log("PASS baseline: a host and no gate: snapshots, no note, no marker");
+  }
+
+  // 11. F2: a marker of another scope, another epoch, or the old format is stale: removed, and the pass runs again; the same scope and epoch is kept.
+  {
+    const dir = await fresh();
+    seedExisting(dir);
+    const first = await spawn(dir, [], { SB_LTX_EPOCH: "3" });
+    assert(Number(await first.send("open d1 Fresh")) >= 0);
+    await first.quit();
+    assert.match(await readFile(marker(dir), "utf8"), /^capture-baseline 2\nscope d1,store,do-sql\nepoch 3\n$/);
+    const same = await spawn(dir, [], { SB_LTX_EPOCH: "3" });
+    assert(Number(await same.send("open d1 Fresh")) >= 0);
+    assert.doesNotMatch(await same.quit(), /baseline/, "same scope and epoch: the marker stands");
+    await rm(join(dir, "spool/d1/Dormant"), { recursive: true });
+    // Epoch raised (capture went off and on): stale.
+    const next = await spawn(dir, [], { SB_LTX_EPOCH: "4" });
+    assert(Number(await next.send("open d1 Fresh")) >= 0);
+    const err = await next.quit();
+    assert.match(err, /another scope or capture epoch removed \(epoch 4\)/);
+    assert.match(err, /5 databases snapshotted/, "the four and Fresh, which the first worker made");
+    assert(await exists(join(dir, "spool/d1/Dormant")), "the pass ran again");
+    assert.match(await readFile(marker(dir), "utf8"), /epoch 4\n$/);
+    // Scope widened (d1,store first, then the DOs too).
+    await rm(marker(dir));
+    const narrow = await spawn(dir, [], { SB_LTX_EPOCH: "4", SB_LTX_SCOPE: "d1,store" });
+    assert(Number(await narrow.send("open d1 Fresh")) >= 0);
+    await narrow.quit();
+    assert.match(await readFile(marker(dir), "utf8"), /^capture-baseline 2\nscope d1,store\nepoch 4\n$/);
+    const wide = await spawn(dir, [], { SB_LTX_EPOCH: "4", SB_LTX_SCOPE: "d1,store,do-sql" });
+    assert(Number(await wide.send("open d1 Fresh")) >= 0);
+    assert.match(await wide.quit(), /another scope or capture epoch removed/);
+    // The format of the first S12 generation (version 1) is stale too.
+    await writeFile(marker(dir), "capture-baseline 1\nscope d1,store,do-sql\n");
+    const old = await spawn(dir, [], { SB_LTX_EPOCH: "4", SB_LTX_SCOPE: "d1,store,do-sql" });
+    assert(Number(await old.send("open d1 Fresh")) >= 0);
+    assert.match(await old.quit(), /another scope or capture epoch removed/);
+    // With a host the stale marker is gone while the host waits for the new position (no reseed trusts it).
+    const host = await spawn(dir, ["hook", "gate"], { SB_LTX_GATE: "1", SB_LTX_EPOCH: "5" });
+    assert(Number(await host.send("open d1 Fresh")) >= 0);
+    await host.quit();
+    assert(
+      !(await exists(marker(dir))),
+      "the stale marker is removed and the host's new one is not there until confirmed",
+    );
+    console.log(
+      "PASS baseline: a marker of another scope or epoch (or the old format) is removed and the pass runs again",
+    );
+  }
+
+  // 12. F8: a directory listing that fails (EIO) fails the pass: no marker, no position.
+  {
+    const dir = await fresh();
+    seedExisting(dir);
+    const d = await spawn(dir, ["hook", "gate"], { SB_LTX_GATE: "1", TEST_READDIR_FAIL: "1" });
+    assert(Number(await d.send("open d1 Fresh")) >= 0, "the app's own open still works");
+    assert.equal(await d.send("seq"), "0");
+    const err = await d.quit();
+    assert.match(err, /the baseline pass failed after \d+ databases; no marker written/);
+    assert.doesNotMatch(err, /NOTE/);
+    assert(!(await exists(marker(dir))));
+    console.log("PASS baseline: a readdir error fails the pass, no short marker");
+  }
+
+  // 13. F6: the time budget. A pass cut by it writes no marker and keeps its progress; a later open continues it and finishes.
+  {
+    const dir = await fresh();
+    for (let i = 0; i < 6; i++) {
+      const db = new Database(join(dir, "data/d1/D" + i + ".sqlite"), { create: true });
+      db.exec("PRAGMA journal_mode=WAL; CREATE TABLE t(x); INSERT INTO t VALUES(1)");
+      db.close();
+    }
+    const d = await spawn(dir, [], { SB_LTX_BASELINE_MS: "1", SB_LTX_BASELINE_RETRY_MS: "20" });
+    assert(Number(await d.send("open d1 Fresh")) >= 0);
+    assert.equal(await d.send("state"), "3 1", "waiting: cut by the budget");
+    assert(!(await exists(marker(dir))), "a cut pass writes no marker");
+    for (let i = 0; i < 12 && (await d.send("state")) !== "2 1"; i++) {
+      await Bun.sleep(60);
+      await d.send("close d1 Fresh");
+      await d.send("open d1 Fresh");
+    }
+    assert.equal(await d.send("state"), "2 1", "continued at later opens and finished");
+    const err = await d.quit();
+    assert.match(err, /time budget spent after \d+ databases/);
+    assert(await exists(marker(dir)), "finished: marker");
+    for (let i = 0; i < 6; i++) assert(await exists(join(dir, "spool/d1/D" + i)), "D" + i + " is in the spool");
+    console.log("PASS baseline: a pass cut by its time budget continues at later opens and finishes");
+  }
+
+  // 14. F6: a file over the size limit is left to the app's own capture; the pass snapshots the rest and writes no marker.
+  {
+    const dir = await fresh();
+    seedExisting(dir);
+    const big = new Database(join(dir, "data/d1/Big.sqlite"), { create: true });
+    big.exec("PRAGMA journal_mode=WAL; CREATE TABLE t(x)");
+    big.exec(
+      "INSERT INTO t SELECT randomblob(1000) FROM (WITH RECURSIVE c(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM c WHERE i<200) SELECT i FROM c)",
+    );
+    big.close();
+    const d = await spawn(dir, ["hook", "gate"], { SB_LTX_GATE: "1", SB_LTX_BASELINE_MAX_BYTES: "100000" });
+    assert(Number(await d.send("open d1 Fresh")) >= 0);
+    assert.equal(await d.send("state"), "2 1", "over: not retried in this process (it would fail the same way)");
+    const err = await d.quit();
+    assert.match(err, /Big\.sqlite is \d+ bytes, over the limit of 100000/);
+    assert.match(err, /4 databases snapshotted, 1 too large for the pass; no marker written/);
+    assert.doesNotMatch(err, /NOTE/);
+    assert(!(await exists(marker(dir))));
+    assert(await exists(join(dir, "spool/d1/Dormant")), "the others are snapshotted");
+    console.log("PASS baseline: a file over the size limit is skipped, no marker, the rest snapshotted");
+  }
+
+  // 15. F6: pacing. Before its slot (AT plus its offset in the spread) the app does not run the pass; after it, it does.
+  {
+    const dir = await fresh();
+    seedExisting(dir);
+    const future = String(Math.floor(Date.now() / 1000) + 3600);
+    const d = await spawn(dir, [], { SB_LTX_BASELINE_AT: future, SB_LTX_BASELINE_SPREAD: "60" });
+    assert(Number(await d.send("open d1 Fresh")) >= 0);
+    assert.equal(await d.send("state"), "3 1", "waiting for its slot");
+    assert.doesNotMatch(await d.quit(), /baseline/);
+    assert(!(await exists(marker(dir))));
+    assert(!(await exists(join(dir, "spool/d1/Dormant"))));
+    const past = String(Math.floor(Date.now() / 1000) - 100);
+    const e = await spawn(dir, [], { SB_LTX_BASELINE_AT: past, SB_LTX_BASELINE_SPREAD: "60" });
+    assert(Number(await e.send("open d1 Fresh")) >= 0);
+    assert.match(await e.quit(), /[45] databases snapshotted/);
+    assert(await exists(marker(dir)));
+    console.log("PASS baseline: paced by the app's offset in the spread");
   }
   console.log("native-storage-s12: all passed");
 } finally {
