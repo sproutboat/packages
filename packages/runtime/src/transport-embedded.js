@@ -1175,10 +1175,16 @@ static int sb_ltx_snapshot(sb_ltx_state *s) {
     goto done;
   sb_ltx_writer w;
   rc = sb_ltx_begin(&w, tmp, s, s->commit, 1, 0);
+  // The CPU stop is read about once per MiB written (at most every 256 pages): a count of pages alone made it 16 MiB, ~85 ms of CPU, at 64 KiB pages (F2).
+  uint32_t cut_every = 1048576u / s->page_size;
+  if (cut_every > 256)
+    cut_every = 256;
+  if (cut_every < 1)
+    cut_every = 1;
   for (uint32_t p = 1; !rc && p <= s->commit; p++) {
     if (p == (0x40000000u / s->page_size) + 1)
       continue;
-    if (sb_ltx_snapshot_cpu_stop && (p & 255) == 0 && sb_cpu_ms() >= sb_ltx_snapshot_cpu_stop) {
+    if (sb_ltx_snapshot_cpu_stop && p % cut_every == 0 && sb_cpu_ms() >= sb_ltx_snapshot_cpu_stop) {
       sb_ltx_snapshot_cut = 1;
       rc = -1;
       break;
@@ -2096,6 +2102,32 @@ static int (*sb_baseline_hook)(const char* text, size_t length);
 static void sb_baseline_run(const char* path);
 static int sb_baseline_due(void);
 static void sb_baseline_done_free(void);
+// Storage S12d (review 095, F1): the host kills a worker whose CPU since its request began exceeds the app's cpu-ms, and the pass runs inside a request, so the
+// pass budgets from the process CPU at the request's start, not from its own. The prelude calls sb_request_begin at every request's entry (a worker takes one
+// fetch turn at a time); it costs a clock read only while a pass may still run (SB_LTX_BASELINE on, state not 2). The anchor is only used when it is recent:
+// a pass that starts outside any request (a timer, a long-idle worker) has no request to charge, and budgets from its own start as before.
+static long long sb_request_cpu0 = -1, sb_request_wall0;
+static int sb_request_track = -1;
+#define SB_REQUEST_ANCHOR_MAX_MS 30000
+static void sb_request_begin(void) {
+  if (sb_request_track < 0) {
+    const char* b = getenv("SB_LTX_BASELINE");
+    sb_request_track = b && b[0] == '1' && !b[1];
+  }
+  if (!sb_request_track || sb_baseline_state == 2) return;
+  sb_request_cpu0 = sb_cpu_ms();
+  struct timespec t;
+  clock_gettime(CLOCK_MONOTONIC, &t);
+  sb_request_wall0 = (long long)t.tv_sec * 1000 + t.tv_nsec / 1000000;
+}
+// The process CPU the current request had spent when it began (the anchor), or now when there is no usable anchor.
+static long long sb_request_cpu_base(long long cpu_now) {
+  if (sb_request_cpu0 < 0 || sb_request_cpu0 > cpu_now) return cpu_now;
+  struct timespec t;
+  clock_gettime(CLOCK_MONOTONIC, &t);
+  if ((long long)t.tv_sec * 1000 + t.tv_nsec / 1000000 - sb_request_wall0 > SB_REQUEST_ANCHOR_MAX_MS) return cpu_now;
+  return sb_request_cpu0;
+}
 
 // SQLite page caches (plan 016 section 5 as plan 018 phase 1 delivers it). Every database starts at 256 KiB. T is the
 // target for all of them together: SB_MEMORY_LIMIT / 8 (4 MiB at 32 MiB), none without a limit. Each database may
@@ -2656,10 +2688,14 @@ static int sb_baseline_marker(const char* dir) {
   return sb_ltx_sync_dir(dir);
 }
 static long long sb_baseline_deadline_ms, sb_baseline_cpu_soft_ms, sb_baseline_max_bytes;
-static int sb_baseline_skipped, sb_baseline_fresh;
+static int sb_baseline_skipped, sb_baseline_fresh, sb_baseline_deferred;
+static long long sb_baseline_spent_ms;  // CPU the request had spent when the pass began (0 with no request anchor)
+static long long sb_baseline_hard_ms;   // the pass's hard stop, in CPU ms from the request's start
 // CPU one MiB of a base image costs, in microseconds. Measured on romeo (host SQLite, S12_MEASURE in native-storage-s12.ts, 8 to 256 MiB, page
 // sizes 512 to 65536, warm and cold cache): 4.1 to 5.3 ms per MiB. Rounded up by half. The pass never starts a file that would not fit its CPU limit.
 #define SB_BASELINE_US_PER_MIB 8000
+// An app with a cpu-ms below this does not get the pass at all (F2).
+#define SB_BASELINE_MIN_LIMIT_MS 50
 // The files this process has finished (snapshotted and closed, or found open), by path, so a pass that continues after a cut starts where it stopped
 // instead of at the first file again. An open-addressing table of strdup'd paths; freed when the pass is over.
 static char** sb_baseline_done;
@@ -2730,9 +2766,14 @@ static int sb_baseline_one(const char* path, int* count) {
     return 0;
   }
   // Not this attempt's first file and not enough CPU left for it at the measured rate: the next attempt starts with it (a fresh budget).
-  if (sb_baseline_fresh > 0 && sb_ltx_snapshot_cpu_stop &&
-      sb_cpu_ms() + (long long)st.st_size / 1048576 * SB_BASELINE_US_PER_MIB / 1000 >= sb_ltx_snapshot_cpu_stop)
+  // The first file too, when the request had already spent some CPU before the pass (F1) and the file would fit an empty request: it waits for a request with
+  // room, which is not a failed try. A file that would not fit even an empty request is not waited for: it is the first file and gets the cut at the hard stop.
+  long long estimate_ms = (long long)st.st_size / 1048576 * SB_BASELINE_US_PER_MIB / 1000;
+  if (sb_ltx_snapshot_cpu_stop && sb_cpu_ms() + estimate_ms >= sb_ltx_snapshot_cpu_stop &&
+      (sb_baseline_fresh > 0 || (sb_baseline_spent_ms > 0 && estimate_ms < sb_baseline_hard_ms))) {
+    if (sb_baseline_fresh == 0) sb_baseline_deferred = 1;
     return -2;
+  }
   int idx = sb_db_for(path);
   if (idx < 0) return -1;
   if (sb_ltx_states[idx].db) sb_ltx_dirty_line(&sb_ltx_states[idx], 1);
@@ -2810,21 +2851,41 @@ static void sb_baseline_run(const char* trigger) {
       if (sb_baseline_clock_ms() < due) { sb_baseline_next_ms = due; sb_baseline_state = 3; return; }
     }
   }
-  sb_baseline_state = 1;
   // The host kills a worker that spends its request CPU limit (SB_CPU_LIMIT_MS, the host's cpu-ms) without answering, and the pass runs inside a
-  // request. So the CPU budget is a share of that limit: no new file after 40% of it, a base image stopped at 70%, a file started only if it fits
-  // alone in 50% at the measured rate. The wall budget is for a slow disk.
+  // request. So the CPU budget is a share of that limit, counted from the request's start (sb_request_cpu_base; F1): no new file after 40% of it, a
+  // base image stopped at 70%, a file started only if it fits alone in 50% at the measured rate. The wall budget is for a slow disk.
   long long limit = sb_baseline_env_num("SB_CPU_LIMIT_MS", 2000);
   if (limit <= 0) limit = 2000;
+  // F2: below SB_BASELINE_MIN_LIMIT_MS a request has no room for even a small database's open and checkpoint, so the pass is not run for the app at all
+  // (no marker, as for an app without the gate: a reseed keeps all of its files).
+  if (limit < SB_BASELINE_MIN_LIMIT_MS) {
+    fprintf(stderr, "sproutd-baseline: the app's cpu-ms (%lld) is below %d, too small for the baseline pass; not run, no marker\n", limit, SB_BASELINE_MIN_LIMIT_MS);
+    sb_baseline_state = 2;
+    return;
+  }
   long long cpu_budget = sb_baseline_env_num("SB_LTX_BASELINE_MS", limit * 4 / 10), wall_budget = sb_baseline_env_num("SB_LTX_BASELINE_WALL_MS", 4000);
   long long hard = limit * 7 / 10 > cpu_budget ? limit * 7 / 10 : cpu_budget, cpu_now = sb_cpu_ms();
+  long long base = sb_request_cpu_base(cpu_now);
+  // A request that has already spent its share (a hot one) leaves the pass for a later request: not a failed try, not a cut.
+  if (cpu_now - base >= limit * 4 / 10) {
+    fprintf(stderr, "sproutd-baseline: the request has already spent %lld ms of CPU (limit %lld); the pass waits for another request\n", cpu_now - base, limit);
+    sb_baseline_retry(1000, 1);
+    return;
+  }
+  sb_baseline_state = 1;
   sb_baseline_deadline_ms = wall_budget > 0 ? sb_baseline_clock_ms() + wall_budget : 0;
-  sb_baseline_cpu_soft_ms = cpu_budget > 0 ? cpu_now + cpu_budget : 0;
-  sb_ltx_snapshot_cpu_stop = cpu_now + hard;
+  sb_baseline_cpu_soft_ms = cpu_budget > 0 ? base + cpu_budget : 0;
+  sb_ltx_snapshot_cpu_stop = base + hard;
   sb_ltx_snapshot_cut = 0;
-  sb_baseline_max_bytes = sb_baseline_env_num("SB_LTX_BASELINE_MAX_BYTES", SB_BASELINE_US_PER_MIB ? (limit * 500 / SB_BASELINE_US_PER_MIB) << 20 : 256LL << 20);
+  // The default size limit: what fits in 50% of the limit at the measured rate, in bytes (never 0: that means no limit), so a small cpu-ms gets a small limit.
+  long long default_max = SB_BASELINE_US_PER_MIB ? limit * 500 * 1048576LL / SB_BASELINE_US_PER_MIB : 256LL << 20;
+  if (default_max < 1) default_max = 1;
+  sb_baseline_max_bytes = sb_baseline_env_num("SB_LTX_BASELINE_MAX_BYTES", default_max);
   sb_baseline_skipped = 0;
   sb_baseline_fresh = 0;
+  sb_baseline_deferred = 0;
+  sb_baseline_spent_ms = cpu_now - base;
+  sb_baseline_hard_ms = hard;
   int count = 0, bad = 0;
   if (snprintf(p, sizeof(p), "%s/store.sqlite", data) >= (int)sizeof(p)) bad = -1;
   else bad = sb_baseline_one(p, &count);
@@ -2834,7 +2895,7 @@ static void sb_baseline_run(const char* trigger) {
   sb_ltx_snapshot_cpu_stop = 0;
   if (bad == -2) {
     fprintf(stderr, "sproutd-baseline: time budget spent after %d databases; the pass continues later, no marker yet\n", count);
-    sb_baseline_retry(1000, sb_baseline_fresh > 0);
+    sb_baseline_retry(1000, sb_baseline_fresh > 0 || sb_baseline_deferred);
     return;
   }
   if (bad) {
@@ -6323,6 +6384,14 @@ function __sbD1DbRaw(path, what) {
     res = porf_box((f64)porf_native_fetch_alloc_bytestring(__n, (size_t)__k), 195);
   `;
   return res;
+}
+
+// Storage S12d (F1): a request begins (the entry of every request): the baseline pass counts its CPU from here (sb_request_begin).
+function __sbRequestBegin() {
+  // oxlint-disable-next-line no-unused-expressions -- Porffor.c`...` is inline C the compiler consumes, not a JS expression.
+  Porffor.c`
+    sb_request_begin();
+  `;
 }
 
 // The acknowledgement gate (design 029 S3, sb_gate_op): a letter and an optional number in, an unsigned number out as a bytestring.

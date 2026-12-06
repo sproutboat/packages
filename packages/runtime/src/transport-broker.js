@@ -1315,6 +1315,9 @@ function __sbGateRaw() {
   return "0";
 }
 
+// Storage S12d (F1): the embedded transport's baseline pass counts CPU from a request's start; a broker-backed sprout has no pass.
+function __sbRequestBegin() {}
+
 /** B22: only a host-driven embedded worker (sproutd) has local triggers to run. */
 globalThis.__sbRunLocalDue = function () {
   return new Response("no local triggers", { status: 404 });
