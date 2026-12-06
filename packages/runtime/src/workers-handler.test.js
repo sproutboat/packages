@@ -5,7 +5,7 @@ const source = readFileSync(new URL("./native-fetch-prelude.js", import.meta.url
 // oxlint-disable-next-line no-function-constructor -- the prelude is prepended as text in production too
 const load = new Function(
   "Porffor",
-  `${source}\n__sbTriggerAuthed = () => true; return { entry: __sbEntry, queue: __sbRunQueueBatch };`,
+  `function __sbRequestBegin() {}\n${source}\n__sbTriggerAuthed = () => true; return { entry: __sbEntry, queue: __sbRunQueueBatch };`,
 );
 const { entry, queue } = load({ c: () => "" });
 const request = () => ({ headers: { get: () => null }, body: null });

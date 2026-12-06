@@ -10,7 +10,7 @@ const src = readFileSync(fileURLToPath(new URL("./native-fetch-prelude.js", impo
 const load = new Function(
   "Porffor",
   "__envMap",
-  `${src}
+  `function __sbRequestBegin() {}\n${src}
    return { __sbEntry, __sbRegisterDO };`,
 );
 // Every Porffor.c`...` block in the prelude only runs inside a function body
