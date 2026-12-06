@@ -2690,6 +2690,7 @@ static int sb_baseline_marker(const char* dir) {
 static long long sb_baseline_deadline_ms, sb_baseline_cpu_soft_ms, sb_baseline_max_bytes;
 static int sb_baseline_skipped, sb_baseline_fresh, sb_baseline_deferred;
 static long long sb_baseline_spent_ms;  // CPU the request had spent when the pass began (0 with no request anchor)
+static long long sb_baseline_hard_ms;   // the pass's hard stop, in CPU ms from the request's start
 // CPU one MiB of a base image costs, in microseconds. Measured on romeo (host SQLite, S12_MEASURE in native-storage-s12.ts, 8 to 256 MiB, page
 // sizes 512 to 65536, warm and cold cache): 4.1 to 5.3 ms per MiB. Rounded up by half. The pass never starts a file that would not fit its CPU limit.
 #define SB_BASELINE_US_PER_MIB 8000
@@ -2765,9 +2766,11 @@ static int sb_baseline_one(const char* path, int* count) {
     return 0;
   }
   // Not this attempt's first file and not enough CPU left for it at the measured rate: the next attempt starts with it (a fresh budget).
-  // The first file too, when the request had already spent some CPU before the pass (F1): it waits for a request with room, which is not a failed try.
-  if ((sb_baseline_fresh > 0 || sb_baseline_spent_ms > 0) && sb_ltx_snapshot_cpu_stop &&
-      sb_cpu_ms() + (long long)st.st_size / 1048576 * SB_BASELINE_US_PER_MIB / 1000 >= sb_ltx_snapshot_cpu_stop) {
+  // The first file too, when the request had already spent some CPU before the pass (F1) and the file would fit an empty request: it waits for a request with
+  // room, which is not a failed try. A file that would not fit even an empty request is not waited for: it is the first file and gets the cut at the hard stop.
+  long long estimate_ms = (long long)st.st_size / 1048576 * SB_BASELINE_US_PER_MIB / 1000;
+  if (sb_ltx_snapshot_cpu_stop && sb_cpu_ms() + estimate_ms >= sb_ltx_snapshot_cpu_stop &&
+      (sb_baseline_fresh > 0 || (sb_baseline_spent_ms > 0 && estimate_ms < sb_baseline_hard_ms))) {
     if (sb_baseline_fresh == 0) sb_baseline_deferred = 1;
     return -2;
   }
@@ -2882,6 +2885,7 @@ static void sb_baseline_run(const char* trigger) {
   sb_baseline_fresh = 0;
   sb_baseline_deferred = 0;
   sb_baseline_spent_ms = cpu_now - base;
+  sb_baseline_hard_ms = hard;
   int count = 0, bad = 0;
   if (snprintf(p, sizeof(p), "%s/store.sqlite", data) >= (int)sizeof(p)) bad = -1;
   else bad = sb_baseline_one(p, &count);

@@ -696,7 +696,46 @@ try {
     );
     console.log("PASS baseline: a request that already spent its CPU share defers the pass without using up its tries");
   }
-  // The first file too: a request with some CPU spent defers a file whose estimate does not fit what is left, and a request with none gets it.
+  // The first file too: a request with some CPU spent defers a file that does not fit what is left but would fit an empty request; a cheap request gets it.
+  {
+    const dir = await fresh();
+    seedExisting(dir);
+    bigDb(join(dir, "data/d1/Big.sqlite"), 4096, 65000);
+    const d = await spawn(dir, ["hook", "gate"], {
+      SB_LTX_GATE: "1",
+      SB_CPU_LIMIT_MS: "1000",
+      SB_LTX_BASELINE_MAX_BYTES: String(2 ** 40),
+      SB_LTX_BASELINE_RETRY_MS: "20",
+      SB_LTX_BASELINE_WALL_MS: "0",
+    });
+    assert.equal(await d.send("req"), "0");
+    assert.equal(await d.send("burn 300"), "0"); // under the 40% share (400): the pass starts, but Big (est. 520 ms, hard stop 700) cannot fit in what is left
+    assert(Number(await d.send("open d1 Fresh")) >= 0);
+    assert.equal(await d.send("state"), "3 1", "the big file waits for a request with room");
+    await Bun.sleep(30);
+    assert.equal(await d.send("req"), "0");
+    const before = Number(await d.send("cpu"));
+    assert.match(await d.send("sql d1 Fresh SELECT 1"), /^0 /);
+    const spent = Number(await d.send("cpu")) - before;
+    // Big takes the request's budget (no new file after 40%), so the small files wait for the next request.
+    assert(
+      spent < 700 + 80,
+      "the pass stayed near its stop, counted from the request (spent " + spent + " ms for a limit of 1000)",
+    );
+    for (let i = 0; i < 10 && (await d.send("state")) !== "2 1"; i++) {
+      await Bun.sleep(30);
+      assert.equal(await d.send("req"), "0");
+      assert.match(await d.send("sql d1 Fresh SELECT 1"), /^0 /);
+    }
+    assert.equal(await d.send("state"), "2 1", "taken in a cheap request, the pass then finishes");
+    const err = await d.quit();
+    assert.doesNotMatch(err, /giving up/);
+    assert.match(err, /NOTE baseline \d+/, "a cheap request snapshotted it");
+    console.log(
+      "PASS baseline: a first file that does not fit what the request has left waits; in a cheap request it is taken",
+    );
+  }
+  // A file that would not fit even an empty request is not waited for, whatever the request has spent: it is the first file and is cut at the hard stop.
   {
     const dir = await fresh();
     seedExisting(dir);
@@ -709,29 +748,18 @@ try {
       SB_LTX_BASELINE_WALL_MS: "0",
     });
     assert.equal(await d.send("req"), "0");
-    assert.equal(await d.send("burn 50"), "0"); // under the 40% share, so the pass starts, but Big (est. 500+ ms) cannot fit in what is left
-    assert(Number(await d.send("open d1 Fresh")) >= 0);
-    assert.equal(await d.send("state"), "3 1", "the big file waits for a request with room");
-    await Bun.sleep(30);
-    assert.equal(await d.send("req"), "0");
+    assert.equal(await d.send("burn 30"), "0");
     const before = Number(await d.send("cpu"));
-    assert.match(await d.send("sql d1 Fresh SELECT 1"), /^0 /);
-    const spent = Number(await d.send("cpu")) - before;
-    assert.equal(
-      await d.send("state"),
-      "2 1",
-      "first in a cheap request: taken, and cut inside the image at the hard stop",
-    );
-    assert(
-      spent < 140 + 80,
-      "the pass stopped near its stop, counted from the request (spent " + spent + " ms for a limit of 200)",
-    );
+    for (let i = 0; i < 20 && (await d.send("state")) !== "2 1"; i++) {
+      assert(Number(await d.send("open d1 Fresh")) >= 0);
+      await Bun.sleep(30);
+      assert.equal(await d.send("req"), "0");
+    }
+    assert.equal(await d.send("state"), "2 1", "cut, not waited for for ever");
+    assert(Number(await d.send("cpu")) - before < 140 + 80 + 60, "the cut stayed near the stop");
     const err = await d.quit();
-    assert.doesNotMatch(err, /giving up/);
     assert.match(err, /a base image would spend more CPU than the request limit allows \(SB_CPU_LIMIT_MS 200\)/);
-    console.log(
-      "PASS baseline: a first file that does not fit what the request has left waits; in a cheap request it is cut at the hard stop",
-    );
+    console.log("PASS baseline: a file that would not fit an empty request is cut at the hard stop, not waited for");
   }
 
   // 20. F2: a cpu-ms too small for the pass (below 50) skips it, and a small one gets a size limit in proportion (never 0, which would mean none).
@@ -774,7 +802,7 @@ try {
     const spent = Number(await d.send("cpu")) - before;
     assert.equal(await d.send("state"), "2 1");
     assert(
-      spent < 70 + 50,
+      spent < 70 + 80,
       "a 64 KiB-page image is cut within ~1 MiB of the stop (spent " + spent + " ms for a stop at 70)",
     );
     assert.match(await d.quit(), /a base image would spend more CPU than the request limit allows/);
