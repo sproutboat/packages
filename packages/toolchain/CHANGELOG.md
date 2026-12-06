@@ -1,5 +1,17 @@
 # @sproutboat/toolchain
 
+## 0.32.0
+
+### Minor Changes
+
+- bbdc94c: A standalone binary now listens on 127.0.0.1 by default, where it used to listen on every interface. Set `SB_HOST=*` (or `SB_HOST=all`) to listen on all interfaces, the way workerd's `-s http=*:8080` does, or `SB_HOST=<address>` to bind one address (an IPv6 literal such as `::1` works too). `PORT` is unchanged. A binary started by systemd socket activation or by the `SIGUSR2` restart serves on the socket it is handed and ignores `SB_HOST`, so a `.socket` unit's `ListenStream=` still decides what that listener accepts. Anything that reaches the binary from outside its own machine (a container with a published port, Fly's proxy, a load balancer on another host) must set `SB_HOST=*`; a reverse proxy on the same machine needs nothing. The Dockerfile and `fly.toml` that `sproutboat build --standalone --deploy-files` writes set it from the CLI release that ships with this one.
+- a98418c: `@sproutboat/toolchain/a21` gains the per-app compile steps of sproutd, in TypeScript: `scanPrograms` (compile programs against a generation's frozen ABI and admit the ones whose common code is the runtime's) and `packAdmitted` (write each admitted app's module source, `app-module.c`). They are line-for-line ports of sproutd's `scan-dynamic-compatibility.py` and `pack-compatibility-proof.py`, so the compile path no longer needs Python, and they take the Bun that runs the compiler and the directory they work in as arguments instead of reading `PATH` and writing into the sproutd checkout. The modules built from their output are byte-identical to the Python path's. Nothing in the standalone build or the runtime changes.
+
+### Patch Changes
+
+- 9f6dcc4: `scanPrograms` gives the Porffor compile the JavaScriptCore RAM hint (`compileRamMb`, sproutd's `SPROUTD_COMPILE_RAM_MB`) only when the program's generated source is 1.5 MB or more (`COMPILE_RAM_HINT_MIN_BYTES`; the new option `compileRamMinBytes: 0` gives every program the hint, as before). The hint saves 75 to 170 MiB of peak memory and costs 1.0 to 1.7 s of compile time, so a small app (hello is 311 KB) no longer pays it. The compiled module's bytes do not change.
+- 031a99d: The standalone build's object cache is split by compile flags: objects live in `obj/<-O level>[-lto]-<flags hash>/` under the units directory, so a `--release` build (`-flto`) and a normal build each keep their own and neither rebuilds every object after the other ran (the build right after a release build took 33 s instead of 2.7 s). The cache keeps the 3 most recently used flag sets (`OBJECT_CACHE_KEEP`) and deletes the rest, and the loose objects older versions left in `obj/`. The unit stamp still checks source, `porf.h`, compiler and flags, and the objects are the same bytes, so binaries and digests do not change. A caller that reads `units-a22/obj/*.o` directly (the CLI's `unit-object-cache.test.ts`) must follow one directory deeper.
+
 ## 0.31.1
 
 ### Patch Changes

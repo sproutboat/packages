@@ -1,6 +1,6 @@
 {
   "name": "@sproutboat/wire",
-  "version": "0.23.3",
+  "version": "0.23.4",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -23,6 +23,6 @@
   },
   "dependencies": {
     "@sproutboat/assets": "^0.4.0",
-    "@sproutboat/runtime": "^0.51.5"
+    "@sproutboat/runtime": "^0.52.0"
   }
 }

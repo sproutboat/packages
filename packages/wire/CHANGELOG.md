@@ -1,5 +1,16 @@
 # @sproutboat/wire
 
+## 0.23.4
+
+### Patch Changes
+
+- Updated dependencies [70a0954]
+- Updated dependencies [6903881]
+- Updated dependencies [4426403]
+- Updated dependencies [eb37ef0]
+- Updated dependencies [266a4af]
+  - @sproutboat/runtime@0.52.0
+
 ## 0.23.3
 
 ### Patch Changes
