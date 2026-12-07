@@ -1,7 +1,7 @@
 /** The standalone server's own sources, vendored as first-class files (`sources.json` is the provenance). Until 2026-11-15 they came from a patched alpha 19 tree. */
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, open, readFile, readdir, rename, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import manifest from "./sources.json" with { type: "json" };
@@ -109,33 +109,103 @@ export async function treeSha256(dir: string): Promise<string> {
   return hash.digest("hex");
 }
 
+const ARCHIVE_MAGIC = "!<arch>\n";
+const LOCK_POLL_MS = 25;
+const LOCK_HEARTBEAT_MS = 5_000;
+const LOCK_STALE_MS = 120_000;
+const LOCK_WAIT_MS = 10 * 60_000;
+
+function isAlreadyExists(error: Error): boolean {
+  return "code" in error && error.code === "EEXIST";
+}
+
+/**
+ * Serializes the cache build for one directory. `mkdir` is atomic, so a second builder waits for the first and then finds its
+ * output; the lock's mtime is refreshed while the holder works, and a lock whose holder died is removed after `LOCK_STALE_MS`.
+ */
+async function withBuildLock<T>(lock: string, action: () => Promise<T>): Promise<T> {
+  const started = Date.now();
+  for (;;) {
+    try {
+      await mkdir(lock);
+      break;
+    } catch (error) {
+      if (!(error instanceof Error) || !isAlreadyExists(error)) throw error;
+    }
+    if (Date.now() - started > LOCK_WAIT_MS) throw new Error(`timed out waiting for ${lock}`);
+    let age = 0;
+    try {
+      age = Date.now() - (await stat(lock)).mtimeMs;
+    } catch {
+      age = 0;
+    }
+    if (age > LOCK_STALE_MS) {
+      await rm(lock, { recursive: true, force: true });
+      continue;
+    }
+    await Bun.sleep(LOCK_POLL_MS);
+  }
+  const heartbeat = setInterval(() => {
+    utimes(lock, new Date(), new Date()).catch(() => undefined);
+  }, LOCK_HEARTBEAT_MS);
+  try {
+    return await action();
+  } finally {
+    clearInterval(heartbeat);
+    await rm(lock, { recursive: true, force: true });
+  }
+}
+
+/** The checkout, its uSockets sources and a real ar archive: a build killed midway can leave a truncated `uSockets.a` behind. */
+async function hostUwsReady(dir: string): Promise<boolean> {
+  if (!existsSync(join(dir, "src/App.h")) || !existsSync(join(dir, "uSockets/src"))) return false;
+  try {
+    const archive = await open(join(dir, "uSockets/uSockets.a"), "r");
+    try {
+      const head = Buffer.alloc(ARCHIVE_MAGIC.length);
+      const { bytesRead } = await archive.read(head, 0, head.length, 0);
+      return bytesRead === head.length && head.toString("latin1") === ARCHIVE_MAGIC;
+    } finally {
+      await archive.close();
+    }
+  } catch {
+    return false;
+  }
+}
+
+async function fetchHostUws(cacheRoot: string, dir: string): Promise<void> {
+  const temp = join(cacheRoot, `.uWebSockets-${process.pid}-${Date.now()}`);
+  await rm(temp, { recursive: true, force: true });
+  await mkdir(temp, { recursive: true });
+  try {
+    await run(["git", "init"], temp);
+    await run(["git", "remote", "add", "origin", UWS_REPO_URL], temp);
+    await run(["git", "fetch", "--depth", "1", "origin", UWS_COMMIT], temp);
+    await run(["git", "checkout", "--detach", "FETCH_HEAD"], temp);
+    await run(["git", "submodule", "update", "--init", "--depth", "1", "uSockets"], temp);
+    await applyUwsPatches(temp);
+    await rm(dir, { recursive: true, force: true });
+    await rename(temp, dir);
+  } catch (error) {
+    await rm(temp, { recursive: true, force: true });
+    throw error;
+  }
+}
+
 /**
  * The host uWebSockets checkout with `uSockets.a` built, kept where the alpha 19 compiler kept it so existing caches are reused: the CLI
- * seeds cross-target checkouts from its archive; a host build without one fetches the pinned commit, patches it and runs make.
+ * seeds cross-target checkouts from its archive; a host build without one fetches the pinned commit, patches it and runs make. `test:native`
+ * runs four scripts at once on a cold cache, so the build holds `${dir}.lock` (the CLI's own lock name) and the others reuse its result.
  */
 export async function ensureHostUws(): Promise<string> {
   const cacheRoot = resolve(homedir(), ".cache/porffor/deps");
   const dir = join(cacheRoot, `uWebSockets-${UWS_COMMIT}`);
-  if (!existsSync(join(dir, "src/App.h")) || !existsSync(join(dir, "uSockets/src"))) {
-    await mkdir(cacheRoot, { recursive: true });
-    const temp = join(cacheRoot, `.uWebSockets-${process.pid}-${Date.now()}`);
-    await rm(temp, { recursive: true, force: true });
-    await mkdir(temp, { recursive: true });
-    try {
-      await run(["git", "init"], temp);
-      await run(["git", "remote", "add", "origin", UWS_REPO_URL], temp);
-      await run(["git", "fetch", "--depth", "1", "origin", UWS_COMMIT], temp);
-      await run(["git", "checkout", "--detach", "FETCH_HEAD"], temp);
-      await run(["git", "submodule", "update", "--init", "--depth", "1", "uSockets"], temp);
-      await applyUwsPatches(temp);
-      await rm(dir, { recursive: true, force: true });
-      await rename(temp, dir);
-    } catch (error) {
-      await rm(temp, { recursive: true, force: true });
-      throw error;
-    }
-  }
-  if (!existsSync(join(dir, "uSockets/uSockets.a"))) {
+  if (await hostUwsReady(dir)) return dir;
+  await mkdir(cacheRoot, { recursive: true });
+  await withBuildLock(`${dir}.lock`, async () => {
+    if (await hostUwsReady(dir)) return;
+    if (!existsSync(join(dir, "src/App.h")) || !existsSync(join(dir, "uSockets/src"))) await fetchHostUws(cacheRoot, dir);
+    await rm(join(dir, "uSockets/uSockets.a"), { force: true });
     await run(
       [
         "make",
@@ -152,8 +222,7 @@ export async function ensureHostUws(): Promise<string> {
       undefined,
       { CC: process.env.CC ?? "cc" },
     );
-    if (!existsSync(join(dir, "uSockets/uSockets.a")))
-      throw new Error("uSockets build completed without producing uSockets.a");
-  }
+    if (!(await hostUwsReady(dir))) throw new Error("uSockets build completed without producing uSockets.a");
+  });
   return dir;
 }
