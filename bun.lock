@@ -29,28 +29,28 @@
     },
     "packages/emit": {
       "name": "@sproutboat/emit",
-      "version": "0.0.0",
+      "version": "0.1.2",
       "dependencies": {
         "@sproutboat/assets": "^0.4.0",
         "@sproutboat/config": "^0.7.0",
-        "@sproutboat/runtime": "^0.51.0",
+        "@sproutboat/runtime": "^0.51.4",
         "meriyah": "7.4.3",
       },
     },
     "packages/runtime": {
       "name": "@sproutboat/runtime",
-      "version": "0.51.0",
+      "version": "0.51.5",
     },
     "packages/toolchain": {
       "name": "@sproutboat/toolchain",
-      "version": "0.30.0",
+      "version": "0.31.1",
     },
     "packages/wire": {
       "name": "@sproutboat/wire",
-      "version": "0.23.2",
+      "version": "0.23.3",
       "dependencies": {
         "@sproutboat/assets": "^0.4.0",
-        "@sproutboat/runtime": "^0.51.0",
+        "@sproutboat/runtime": "^0.51.5",
       },
     },
   },
