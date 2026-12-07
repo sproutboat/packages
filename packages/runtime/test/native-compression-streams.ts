@@ -156,6 +156,10 @@ try {
     }
   }
 
+  // The reported shape on its own: one 1 MiB write, close, then read, with nobody reading before close.
+  const written = fromHex(await get(`/pack?format=gzip&n=big&mode=hand`, 5000));
+  assert.deepEqual(new Uint8Array(gunzipSync(written)), big(), "gzip 1 MiB write-close-read");
+
   const gzip = fromHex(await get(`/pack?format=gzip&n=small&mode=hand`, 5000));
   assert.deepEqual([...gzip.subarray(0, 4)], [0x1f, 0x8b, 8, 0], "gzip header");
   assert.deepEqual([...gzip.subarray(4, 8)], [0, 0, 0, 0], "gzip mtime");
