@@ -38,18 +38,22 @@
       "0027-object-storing-an-object-with-no-toString-into-an-ar.patch",
       "0028-codegen-a-binding-named-like-a-builtin-shadows-it-in.patch",
       "0029-semantic-the-name-of-a-method-is-no-reference-to-a-b.patch",
-      "0030-builtins-regenerate-compiler-builtins_precompiled.js.patch"
+      "0030-codegen-a-string-a-non-string-appends-in-place-inste.patch",
+      "0031-codegen-a-numeric-fast-path-for-relational-compares-.patch",
+      "0032-codegen-a-self-reference-reuses-the-callee-not-a-new.patch",
+      "0033-codegen-typed-array-element-reads-and-writes-inline-.patch",
+      "0034-builtins-regenerate-compiler-builtins_precompiled.js.patch"
     ],
-    "sha256": "bbf3439e9349a804a47d02609aeb816efa5ba9ef85e57be5ea149d8608e391c0"
+    "sha256": "06a5486294aa848f04098b6a9aa1a31c5dc8e0203780b8570fd1e2c0b32e38f9"
   },
   "tar": {
-    "sha256": "d85611b88ca92f1ac9b5c96c9f32cc0728117d37b7530416b2be30f86bc00ed8",
-    "bytes": 6415872
+    "sha256": "7f90142aa79e279b9bbe1b2eb7db5dbb24ae5384a609cfb81000980cd0508549",
+    "bytes": 6421504
   },
   "tarball": {
     "file": "porffor-patched.tar.gz",
-    "sha256": "475b9829453fa05d4ead678af7ff9c41ace7570a6303bfe649a5629a2c1dde24",
-    "bytes": 1616882,
+    "sha256": "97e9a6e694ebcf001c740132559faa2b99a6290e7e3fd46c7eb38c4918f3c3b1",
+    "bytes": 1618864,
     "compressor": "bun 1.4.4 gzipSync level 9"
   }
 }

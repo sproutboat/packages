@@ -45,6 +45,7 @@
     "test:native-json": "bun packages/runtime/test/native-json.ts",
     "test:native-json-strings": "bun packages/runtime/test/native-json-strings.ts",
     "test:native-errors": "bun packages/runtime/test/native-errors.ts",
+    "test:native-recursion": "bun packages/runtime/test/native-recursion.ts",
     "test:native-events": "bun packages/runtime/test/native-events.ts",
     "test:native-domexception": "bun packages/runtime/test/native-domexception.ts",
     "test:native-textdecoder-encodings": "bun packages/runtime/test/native-textdecoder-encodings.ts",
