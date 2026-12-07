@@ -28,7 +28,15 @@ const handler = `export default {fetch() {
   const decodedText=new TextDecoder().decode(new TextEncoder().encode("AQL/"));
   const codes=(s)=>Array.from(s,(c)=>c.charCodeAt(0));
   const strings={btoa:btoa(parsed.latin),atob:codes(atob(parsed.b64)),fromDecoder:codes(atob(decodedText))};
-  return Response.json({rows,strings});
+  // A detached ArrayBuffer keeps -1 as its length, and a view keeps its own: decoding either
+  // must reach the class's TypeError, not read the buffer's old storage or past the heap.
+  const thrown=(f)=>{try{f();return "no-throw"}catch(e){return String(e&&e.name)}};
+  const gone=new ArrayBuffer(16);gone.transfer();
+  const old=new ArrayBuffer(4);new Uint8Array(old).set([104,105,33,33]);
+  const view=new Uint8Array(old,1,2);old.transfer();
+  const detached={arrayBuffer:thrown(()=>new TextDecoder().decode(gone)),view:thrown(()=>new TextDecoder().decode(view))};
+  const after=new TextDecoder().decode(new Uint8Array([0x68,0x69]));
+  return Response.json({rows,strings,detached,after});
 }};`;
 
 function freePort(): number {
@@ -73,6 +81,8 @@ try {
   assert.deepEqual(await response.json(), {
     rows: expected,
     strings: { btoa: btoa("h\u00e9llo w\u00f6rld"), atob: [1, 2, 255], fromDecoder: [1, 2, 255] },
+    detached: { arrayBuffer: "TypeError", view: "TypeError" },
+    after: "hi",
   });
   console.log("Native base64 and base64url round-trip zero to nine bytes with correct padding");
 } finally {

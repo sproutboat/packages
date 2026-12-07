@@ -6256,8 +6256,11 @@ function __sbDecodeUtf8Native(input) {
   let out = null;
   // oxlint-disable-next-line no-unused-expressions -- Porffor.c`...` is inline C the compiler consumes, not a JS expression.
   Porffor.c`
-    const int __ab = input.type == 13;
-    const int __u8 = input.type == 81 && *(int32_t*)(MEM + (u32)input.val) >= 0;
+    // A detached ArrayBuffer has -1 as its length and a view over it keeps its own, so read the
+    // buffer header at data - byteOffset - 4 as well; a decline reaches the class's TypeError.
+    const int __ab = input.type == 13 && *(int32_t*)(MEM + (u32)input.val) >= 0;
+    const int __u8 = input.type == 81 && *(int32_t*)(MEM + (u32)input.val) >= 0
+      && *(int32_t*)(MEM + *(u32*)(MEM + (u32)input.val + 4) - *(u32*)(MEM + (u32)input.val + 8) - 4) >= 0;
     if (__ab || __u8 || input.type == 0) {
       const size_t __n = __ab ? (size_t)*(u32*)(MEM + (u32)input.val)
         : __u8 ? (size_t)*(int32_t*)(MEM + (u32)input.val) : 0;
