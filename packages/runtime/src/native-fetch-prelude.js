@@ -2591,6 +2591,8 @@ class CompressionStream {
     let check = kind == "deflate" ? 1 : 0, size = 0;
     if (kind == "gzip") for (const b of [0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 0xff]) w.byte(b);
     else if (kind == "deflate") { w.byte(0x78); w.byte(0x9c); }
+    // The readable buffers: with a default highWaterMark of 0 the first write waits for a read, and
+    // workerd's native compression streams (which buffer) resolve write and close without one.
     const t = new TransformStream({
       transform(chunk, controller) {
         const bytes = __sbChunkBytes(chunk);
@@ -2609,7 +2611,7 @@ class CompressionStream {
         else if (kind == "deflate") for (let k = 3; k >= 0; k--) w.byte((check >>> (8 * k)) & 255);
         controller.enqueue(w.take());
       },
-    });
+    }, undefined, { highWaterMark: Infinity });
     this._t = t;
   }
   get readable() { return this._t.readable; }
@@ -2653,7 +2655,7 @@ class DecompressionStream {
         }
         if (out.length) controller.enqueue(out);
       },
-    });
+    }, undefined, { highWaterMark: Infinity });
     this._t = t;
   }
   get readable() { return this._t.readable; }
