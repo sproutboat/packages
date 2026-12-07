@@ -4,7 +4,7 @@ globalThis.__sbAppName = "hello";
 const env = {"GREETING":"Hello"};
 globalThis.env = env;
 __sbSetEnv(env);
-env["VERSION"] = {"id":"ffa89cbf6c9db45f5","tag":"hello","timestamp":"2026-12-07T20:00:08.774Z"};
+env["VERSION"] = {"id":"ffa89cbf6c9db45f5","tag":"hello","timestamp":"2026-12-07T20:40:56.337Z"};
 __sbInstallFetch();
 const __sbUserHandlers = (() => {
 // src/index.ts
