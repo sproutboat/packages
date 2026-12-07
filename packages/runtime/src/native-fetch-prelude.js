@@ -12769,6 +12769,12 @@ function __sbUpstreamNow(op, msg, label, signal, always) {
   });
 }
 
+// Cloudflare's `cf.image` runs on Cloudflare's image service, which has no counterpart here. Ignoring it handed back the
+// original image, so a fetch that asks for a resize is refused instead of quietly answering with the wrong bytes.
+function __sbCfImage(cf) {
+  return __sbIsObj(cf) && cf.image != null;
+}
+
 // fetch() reaches any public address; the transport refuses private and reserved ones at connect (baronunread/sproutboat#174).
 // Installed by the generated module (wrap.ts), not here: the prelude must not replace fetch just by being evaluated.
 globalThis.__sbInstallFetch = function () {
@@ -12776,6 +12782,14 @@ globalThis.__sbInstallFetch = function () {
   __sbInstallWebSockets();
   __sbInstallBodyPromises();
   const plainFetch = function (input, init) {
+    // The check is on what the caller passed: a request built here keeps no `cf`.
+    const asked = __sbIsObj(init) ? init.cf : undefined;
+    const carried = __sbIsObj(input) ? input.cf : undefined;
+    if (__sbCompatDate() >= "2026-12-15" && (__sbCfImage(asked) || __sbCfImage(carried))) {
+      return Promise.reject(
+        new TypeError("fetch: cf.image (Cloudflare Image Resizing) is not supported on Sproutboat"),
+      );
+    }
     let parts;
     try {
       parts = __sbFetchParts(input, init);
