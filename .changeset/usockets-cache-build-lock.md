@@ -1,0 +1,5 @@
+---
+"@sproutboat/toolchain": patch
+---
+
+`ensureHostUws()` builds the shared `~/.cache/porffor/deps/uWebSockets-<commit>` tree once per cache key instead of letting every caller build it: the build holds `<dir>.lock` (the CLI's own lock name, so a CLI compile waits for it too), a second caller waits for the lock and then reuses the finished tree, and a lock whose holder died is cleared after two minutes without a heartbeat. Before, `bun run test:native`, which runs four scripts at once, had several of them fetch, `rm -rf` and `make` the same directory together: CI failed with `ar: uSockets.a: No such file or directory`, `file format not recognized` and `ENOTEMPTY` on the rename. The cache also counts as ready only when `uSockets.a` starts with the `!<arch>` magic, so a truncated archive left by a build killed midway is rebuilt instead of linked, and `scripts/test-native.ts` now warms the uSockets tree before it starts the scripts (its serial first script never touched uSockets, so the warm-up it documented did not happen).

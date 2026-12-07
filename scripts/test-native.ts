@@ -1,14 +1,15 @@
 #!/usr/bin/env bun
 /**
  * Runs the `test:native-*` scripts a few at a time (`bun scripts/test-native.ts [names]`); NATIVE_TEST_CONCURRENCY (default 4),
- * NATIVE_TEST_TIMEOUT_MS (default 10 minutes), SPROUTBOAT_PORFFOR_DIR points all at another Porffor tree. The quickest script runs alone first:
- * four first-time compiles building uWebSockets in ~/.cache/porffor/deps at once tripped over each other (CI: uSockets sources missing).
+ * NATIVE_TEST_TIMEOUT_MS (default 10 minutes), SPROUTBOAT_PORFFOR_DIR points all at another Porffor tree. The Porffor tree and the
+ * uSockets cache are built here, before the scripts start, so four first-time compiles never share one cold cache.
  */
 import { closeSync, mkdtempSync, openSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { ensurePorfforA21 } from "../packages/toolchain/src/a21/acquire";
 import { standaloneA21Channel, standaloneChannel } from "../packages/toolchain/src/a21/standalone-channel";
+import { ensureHostUws } from "../packages/toolchain/src/a21/standalone-server";
 
 const ROOT = resolve(import.meta.dir, "..");
 const PREFIX = "test:native-";
@@ -58,11 +59,17 @@ const scripts = nativeScripts(process.argv.slice(2));
 const env = { ...process.env };
 
 {
-  // Warm the compiler tree in the normal cache so every script finds it there (SPROUTBOAT_PORFFOR_DIR points
-  // all of them at one tree you name instead).
+  // Warm the compiler tree and the uSockets checkout in the normal cache so every script finds them there (SPROUTBOAT_PORFFOR_DIR points
+  // all of them at one tree you name instead). A machine with neither git nor network still runs the scripts that never link uSockets.
   const a21Channel = standaloneA21Channel(standaloneChannel(env));
   const started = performance.now();
   await ensurePorfforA21(a21Channel);
+  try {
+    await ensureHostUws();
+  } catch (error) {
+    const message = error instanceof Error ? error.message.split("\n")[0] : String(error);
+    console.warn(`uSockets cache not warmed: ${message}`);
+  }
   console.log(`Porffor ${a21Channel.replace("-", " ")} tree ready in ${seconds(started).toFixed(1)}s`);
 }
 
@@ -98,10 +105,8 @@ async function run(name: string): Promise<Outcome> {
   return outcome;
 }
 
-// The quickest script warms the shared uWebSockets cache on its own (see above).
 const queue = [...scripts];
-const warmup = queue.pop();
-const outcomes: Outcome[] = warmup === undefined ? [] : [await run(warmup)];
+const outcomes: Outcome[] = [];
 await Promise.all(
   Array.from({ length: Math.min(concurrency, queue.length) }, async () => {
     for (let next = queue.shift(); next !== undefined; next = queue.shift()) outcomes.push(await run(next));
