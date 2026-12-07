@@ -3571,16 +3571,56 @@ if (!("formData" in Response.prototype)) {
     return __sbFormDataOf(this);
   };
 }
-// #60 — the newer Uint8Array shorthand, trivial on top of arrayBuffer().
+// #60 — the newer Uint8Array shorthand, trivial on top of arrayBuffer() (a Promise from 2026-10-27, see __sbInstallBodyPromises).
+function __sbBytesOf(body) {
+  const buf = body.arrayBuffer();
+  return buf != null && __sbIsFn(buf.then) ? buf.then((b) => new Uint8Array(b)) : new Uint8Array(buf);
+}
 if (!("bytes" in Request.prototype)) {
   Request.prototype.bytes = function () {
-    return new Uint8Array(this.arrayBuffer());
+    return __sbBytesOf(this);
   };
 }
 if (!("bytes" in Response.prototype)) {
   Response.prototype.bytes = function () {
-    return new Uint8Array(this.arrayBuffer());
+    return __sbBytesOf(this);
   };
+}
+
+// A0 S1: from 2026-10-27 every Request/Response body reader returns a Promise and rejects instead of throwing, as in workerd.
+// A body held whole (no body, not streamed, app-built, a fetch() result) answered with a bare value, so `reader().then()`
+// (Effect's HttpServerRequest, Hono's c.req.json()) threw a TypeError. Switched on once by __sbInstallFetch.
+let __sbBodyPromisesOn = false;
+const __SB_BODY_READERS = ["text", "json", "arrayBuffer", "blob", "bytes", "formData"];
+function __sbBodyPromise(read, self) {
+  try {
+    const value = read.call(self);
+    return value != null && __sbIsFn(value.then) ? value : Promise.resolve(value);
+  } catch (error) {
+    return Promise.reject(error);
+  }
+}
+function __sbAsyncReader(read) {
+  return function () {
+    return __sbBodyPromise(read, this);
+  };
+}
+// A reader the prelude defines on one object (ingress bodies, raw-bytes responses): async from the date, like the classes'.
+function __sbReader(read) {
+  return __sbBodyPromisesOn ? __sbAsyncReader(read) : read;
+}
+function __sbInstallBodyPromises() {
+  if (__sbBodyPromisesOn || __sbCompatDate() < "2026-10-27") return;
+  __sbBodyPromisesOn = true;
+  const protos = [Request.prototype, Response.prototype];
+  for (let p = 0; p < protos.length; p++) {
+    const proto = protos[p];
+    for (let i = 0; i < __SB_BODY_READERS.length; i++) {
+      const name = __SB_BODY_READERS[i];
+      const read = proto[name];
+      if (__sbIsFn(read)) proto[name] = __sbAsyncReader(read);
+    }
+  }
 }
 
 // Porffor's URL has href/origin/pathname/search only; the rest of the read surface is derived from `origin`.
@@ -4217,15 +4257,17 @@ function __sbRawBodyResponse(body, init) {
   const resp = new Response(bodiless ? null : body == null ? "" : body, init);
   if (body != null && !bodiless) {
     let decoded = null;
-    resp.text = () => {
+    const text = () => {
       if (decoded === null) decoded = __sbFromUtf8(body);
       return decoded;
     };
-    resp.json = () => JSON.parse(resp.text());
+    // Promises from 2026-10-27 (__sbReader), as the classes' readers.
+    resp.text = __sbReader(text);
+    resp.json = __sbReader(() => JSON.parse(text()));
     // #232: Porffor's arrayBuffer() goes through text(), which UTF-8-decodes and collapsed a binary body's multi-byte
     // runs; the body already is the bytes. blob() stays text-based: Porffor's Blob only holds text.
-    resp.arrayBuffer = () => __sbBufFrom(body);
-    resp.bytes = () => new Uint8Array(__sbBufFrom(body));
+    resp.arrayBuffer = __sbReader(() => __sbBufFrom(body));
+    resp.bytes = __sbReader(() => new Uint8Array(__sbBufFrom(body)));
   }
   return resp;
 }
@@ -12719,6 +12761,7 @@ function __sbUpstreamNow(op, msg, label, signal, always) {
 globalThis.__sbInstallFetch = function () {
   __sbIngressStreamingSetup();
   __sbInstallWebSockets();
+  __sbInstallBodyPromises();
   const plainFetch = function (input, init) {
     let parts;
     try {
@@ -16995,14 +17038,15 @@ function __sbDecodeIngress(request) {
   // Raw bytes, one character each: arrayBuffer(), blob() and body read them as bytes.
   request._bodyLatin1 = true;
   let decoded = null;
-  request.text = function () {
+  // Promises from 2026-10-27 (__sbReader): a POST with no body, or one the host delivered whole, reads like a streamed one.
+  request.text = __sbReader(function () {
     if (decoded === null) decoded = __sbFromUtf8(raw);
     return decoded;
-  };
-  request.json = function () {
+  });
+  request.json = __sbReader(function () {
     if (decoded === null) decoded = __sbFromUtf8(raw);
     return JSON.parse(decoded);
-  };
+  });
 }
 
 // SB_TRUSTED_PROXIES is fixed for the life of a process (a sproutd worker gets its own after the fork,

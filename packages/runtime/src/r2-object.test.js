@@ -16,6 +16,12 @@ const isStrStart = src.indexOf("function __sbIsStr(");
 const isStrEnd = src.indexOf("function __sbIsFn(");
 const bytesStart = src.indexOf("const __SB_BYTES_WINDOW");
 const r2End = src.indexOf("// Installed only when the project declares bindings.");
+// __sbReader (A0 S1): __sbRawBodyResponse's readers become promises from 2026-10-27; off here, as before that date.
+const readers = src.slice(
+  src.indexOf("let __sbBodyPromisesOn = false;"),
+  src.indexOf("function __sbInstallBodyPromises("),
+);
+if (!readers) throw new Error("__sbReader block not found in prelude");
 if (utf8Start === -1 || utf8End === -1) throw new Error("__sbFromUtf8 block not found in prelude");
 if (rawStart === -1 || rawEnd === -1) throw new Error("__sbRawBodyResponse block not found in prelude");
 if (r2Start === -1 || r2End === -1 || r2End < r2Start) throw new Error("__sbR2Object block not found in prelude");
@@ -25,7 +31,7 @@ const load = new Function(
   "__sbRpc",
   "__sbR2MultipartPut",
   // __sbIsStr and __sbToBytes (for uploadPart's values), with the C fast paths stubbed out.
-  `function __sbFromUtf8Native() { return ""; }\nfunction __sbToBytesNative() { return ""; }\nfunction __sbFillBytes() { return false; }\n${src.slice(isStrStart, isStrEnd)}\n${src.slice(bytesStart, utf8Start)}\n${src.slice(utf8Start, utf8End)}\n${src.slice(rawStart, rawEnd)}\n${src.slice(r2Start, r2End)}\nreturn { __sbR2Object, __sbR2Multipart };`,
+  `function __sbFromUtf8Native() { return ""; }\nfunction __sbToBytesNative() { return ""; }\nfunction __sbFillBytes() { return false; }\nfunction __sbIsFn(v) { return typeof v === "function"; }\n${readers}\n${src.slice(isStrStart, isStrEnd)}\n${src.slice(bytesStart, utf8Start)}\n${src.slice(utf8Start, utf8End)}\n${src.slice(rawStart, rawEnd)}\n${src.slice(r2Start, r2End)}\nreturn { __sbR2Object, __sbR2Multipart };`,
 );
 const calls = [];
 const rpc = (op, value) => {

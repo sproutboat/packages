@@ -65,10 +65,17 @@ const rbrEnd = src.indexOf("// Constant-time compare of two latin1 byte strings.
 if (rbrStart === -1 || rbrEnd === -1 || rbrEnd < rbrStart) {
   throw new Error("__sbRawBodyResponse block not found in prelude");
 }
+// __sbReader (A0 S1): the readers are promises from 2026-10-27 (`promises` true), bare values before.
+const readers = src.slice(
+  src.indexOf("let __sbBodyPromisesOn = false;"),
+  src.indexOf("function __sbInstallBodyPromises("),
+);
+if (!readers) throw new Error("__sbReader block not found in prelude");
 // oxlint-disable-next-line no-function-constructor -- lifting a pure block out of the text-only prelude for test
 const loadRbr = new Function(
   "Response",
-  `// The C fast paths (Porffor.c) cannot run here: the stubs make the JS fallback run.\nfunction __sbFromUtf8Native() { return ""; }\nfunction __sbToBytesNative() { return ""; }\n${src.slice(start, end)}\n${src.slice(rbrStart, rbrEnd)}\nreturn { __sbRawBodyResponse };`,
+  "promises",
+  `// The C fast paths (Porffor.c) cannot run here: the stubs make the JS fallback run.\nfunction __sbFromUtf8Native() { return ""; }\nfunction __sbToBytesNative() { return ""; }\nfunction __sbIsFn(v) { return typeof v === "function"; }\n${readers}\n__sbBodyPromisesOn = promises;\n${src.slice(start, end)}\n${src.slice(rbrStart, rbrEnd)}\nreturn { __sbRawBodyResponse };`,
 );
 // A minimal Response stand-in: only what __sbRawBodyResponse touches (the
 // constructor call and setting .text/.json on the instance), no Porffor
@@ -79,7 +86,8 @@ class FakeResponse {
     this.status = (init && init.status) || 200;
   }
 }
-const { __sbRawBodyResponse } = loadRbr(FakeResponse);
+const { __sbRawBodyResponse } = loadRbr(FakeResponse, false);
+const asyncRbr = loadRbr(FakeResponse, true).__sbRawBodyResponse;
 
 test("__sbRawBodyResponse's text()/json() decode correctly, callable more than once", () => {
   const bytes = toBytestring("café · 🌱");
@@ -87,6 +95,14 @@ test("__sbRawBodyResponse's text()/json() decode correctly, callable more than o
   expect(resp.text()).toBe("café · 🌱");
   expect(resp.text()).toBe("café · 🌱"); // memoized decode, not re-run per call
   expect(resp.json).toBeInstanceOf(Function);
+});
+
+test("from 2026-10-27 __sbRawBodyResponse's readers are promises; bad JSON rejects (A0 S1)", async () => {
+  const resp = asyncRbr(toBytestring("café"), { status: 200 });
+  expect(resp.text()).toBeInstanceOf(Promise);
+  expect(await resp.text().then((t) => "then:" + t)).toBe("then:café");
+  expect(await asyncRbr(toBytestring('{"a":1}'), { status: 200 }).json()).toEqual({ a: 1 });
+  await expect(asyncRbr("{", { status: 200 }).json()).rejects.toThrow();
 });
 
 test("__sbRawBodyResponse with a null body sets no text()/json() override", () => {
