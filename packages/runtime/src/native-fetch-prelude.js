@@ -3426,7 +3426,7 @@ if (globalThis.caches == null) {
       };
       // A streamed body (a large blob-backed asset from env.ASSETS) reads as a Promise of the text: store it once it has
       // arrived (a Promise in the RPC would be JSON-serialized as {}). Every other body is a string, stored at once.
-      const text = response.text();
+      const text = __sbRawBodyText(response);
       if (text instanceof Promise) return text.then(store);
       return store(text);
     }
@@ -3601,13 +3601,22 @@ function __sbBodyPromise(read, self) {
   }
 }
 function __sbAsyncReader(read) {
-  return function () {
+  const reader = function () {
     return __sbBodyPromise(read, this);
   };
+  // cache.put reads through this to keep storing synchronously (see __sbRawBodyText).
+  reader._sbRawReader = read;
+  return reader;
 }
 // A reader the prelude defines on one object (ingress bodies, raw-bytes responses): async from the date, like the classes'.
 function __sbReader(read) {
   return __sbBodyPromisesOn ? __sbAsyncReader(read) : read;
+}
+// cache.put stored its body synchronously before these readers, and keeps doing so until #350 makes it a Promise
+// (2026-12-15): read the body without the box, so an un-awaited put is already visible to the next match.
+function __sbRawBodyText(response) {
+  const read = response.text;
+  return __sbIsFn(read._sbRawReader) ? read._sbRawReader.call(response) : read.call(response);
 }
 function __sbInstallBodyPromises() {
   if (__sbBodyPromisesOn || __sbCompatDate() < "2026-10-27") return;
