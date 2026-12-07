@@ -1,0 +1,143 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: sproutboat <noreply@sproutboat.com>
+Date: Mon, 7 Dec 2026 08:52:01 +0000
+Subject: [PATCH] codegen: a numeric fast path for relational compares and
+ Math.imul/clz32 intrinsics (117 B)
+
+`n < 2` on an untyped value compiles to porf_cmp, which carries the string-compare loop and the
+BigInt branch, so clang keeps it out of line in a split unit and every compare is a call into the
+runtime (26% of the fib27 profile in study 117). `+` already tests for two numbers at the call
+site; do the same for `<`, `<=`, `>` and `>=`: when both operands are numbers the value is one C
+compare and the same boolean box, and the porf_cmp path stays as the else branch, unchanged
+(same coercion via __Porffor_compare when it returns 3). fib27 2.11 -> 1.24 ms on the study host.
+
+Math.imul and Math.clz32 are jsval builtins: every call runs ToNumber twice and then a trunc and
+floor modulo dance that stands in for ToUint32 (66% of int-loop). Codegen emits them inline when
+the operands are numbers, as (i32)((u32)x * (u32)y) and porf_clz32((u32)x); a value that is not a
+number fails the jv-type guard and keeps the builtin call, so the coercion, the TypeError for
+BigInt, and the arity handling are the ones that were there. The conversion is porf_to_uint32,
+which is exactly ToUint32 (NaN, infinities, -0, and values past 2^53), not a C cast. Constant
+operands are folded here because `Bin`'s u32 multiply folds in f64 and loses bits above 2^53
+(Math.imul(-3, -4) folded to -12). int-loop 79.4 -> 5.48 ms; the builtin bodies call Math.clz32,
+so compiler/builtins_precompiled.js has to be regenerated with the series.
+
+Audited the porf.h helpers clang declines to inline: at -O3 a single unit inlines every helper
+under ~25 lines, while in a split unit the app unit still calls porf_cmp (3 sites in array-sort)
+and porf_arr_set (10); the rest of the out-of-line calls (porf_gc_mark_js, porf_throw_new,
+porf_alloc_cls, porf_pack_bigint, porf_arr_new, porf_arr_push, the coroutine and promise
+helpers) are runtime functions declared in the header by design. porf_cmp is the only one on a
+hot path of study 117 and the call-site fast path covers its numeric case; porf_arr_set is 12
+lines of write barrier and forced inlining for it was not cheap or clearly safe, so it was left.
+
+Class: upstream
+Pass: study 117 workloads and edge cases vs bun (fib27, int-loop, mandelbrot, sieve, array-sort; NaN, strings, BigInt)
+Upstream: not filed
+---
+ compiler/codegen.js | 79 ++++++++++++++++++++++++++++++++++++---------
+ 1 file changed, 63 insertions(+), 16 deletions(-)
+
+diff --git a/compiler/codegen.js b/compiler/codegen.js
+index 6f855bc8beaa3f42f4fa14242b84a8fa1dda3950..0ad90649cfa1f307affbe989c435be668520d6a7 100644
+--- a/compiler/codegen.js
++++ b/compiler/codegen.js
+@@ -1239,22 +1239,30 @@ const performOp = (scope, op, left, right, leftType, rightType, noBigint = false
+     const strish = ty => ty === TYPES.string || ty === TYPES.bytestring;
+     const direct = (numish(knownLeft) && numish(knownRight)) || (strish(knownLeft) && strish(knownRight)) ||
+       (knownLeft === TYPES.bigint && knownRight === TYPES.bigint);
+-    let c;
++    const fromCmp = c => op === '<' ? Bin('==', T.i32, c, Const(T.i32, -1))
++      : op === '>' ? Bin('==', T.i32, c, Const(T.i32, 1))
++      : op === '<=' ? Bin('<=', T.i32, c, Const(T.i32, 0))
++      : Bin('|', T.i32, Bin('==', T.i32, c, Const(T.i32, 0)), Bin('==', T.i32, c, Const(T.i32, 1)));
+     // builtins keep raw comparisons: no coercion, 3 compares false like unordered
+-    if (direct || globalThis.precompile) c = reuse(scope, Cmp(left, right));
+-    else {
+-      // porf_cmp gives 3 when coercion is needed (objects, string vs number, mixed BigInts)
+-      const l = reuse(scope, left), r = reuse(scope, right);
+-      c = tmp(scope, T.i32, Cmp(l, r));
+-      emitIf(scope, Bin('==', T.i32, c, Const(T.i32, 3)),
+-        () => assign(scope, c, builtinCall(scope, '__Porffor_compare', [ l, r ], T.i32)));
+-    }
+-    let r;
+-    if (op === '<') r = Bin('==', T.i32, c, Const(T.i32, -1));
+-    else if (op === '>') r = Bin('==', T.i32, c, Const(T.i32, 1));
+-    else if (op === '<=') r = Bin('<=', T.i32, c, Const(T.i32, 0));
+-    else r = Bin('|', T.i32, Bin('==', T.i32, c, Const(T.i32, 0)), Bin('==', T.i32, c, Const(T.i32, 1)));
+-    return boolBox(r);
++    if (direct || globalThis.precompile) return boolBox(fromCmp(reuse(scope, Cmp(left, right))));
++    const l = reuse(scope, left), r = reuse(scope, right);
++    // both numbers: one C compare, without the out-of-line porf_cmp (its string and BigInt
++    // branches stop clang inlining it). The operands are not coerced here: a non-number
++    // value fails its check and takes the same path as before
++    const guards = [ [ l, knownLeft ], [ r, knownRight ] ]
++      .filter(([ x, known ]) => known !== TYPES.number && !isRawNum(x))
++      .map(([ x ]) => JvIsNum(x));
++    const out = tmp(scope, T.i32);
++    emitIf(scope, guards.length > 1 ? Bin('&&', T.i32, guards[0], guards[1]) : guards[0],
++      () => assign(scope, out, Bin(op, T.f64, numValue(l), numValue(r))),
++      () => {
++        // porf_cmp gives 3 when coercion is needed (objects, string vs number, mixed BigInts)
++        const c = tmp(scope, T.i32, Cmp(l, r));
++        emitIf(scope, Bin('==', T.i32, c, Const(T.i32, 3)),
++          () => assign(scope, c, builtinCall(scope, '__Porffor_compare', [ l, r ], T.i32)));
++        assign(scope, out, fromCmp(c));
++      });
++    return boolBox(out);
+   }
+ 
+   const bigOp = bigintOps[op];
+@@ -1616,6 +1624,42 @@ const builtinCall = (scope, name, args, retType) => {
+   return Call(f.index, args.map((arg, i) => coerceValue(arg, f.params[i]?.type ?? T.jsval)), retType ?? f.retType ?? T.jsval);
+ };
+ 
++// Math.imul and Math.clz32 spend their time in the builtin's ToNumber and the f64 modulo dance
++// that stands in for ToUint32. On numbers one conversion and one instruction do the job; any
++// other operand keeps the builtin.
++const mathIntrinsics = {
++  __Math_imul: {
++    arity: 2,
++    build: (u32) => {
++      // the IR folds a u32 multiply in f64, which loses bits above 2^53
++      if (u32.every(x => x[N_KIND] === K.Const)) return Const(T.i32, Math.imul(u32[0][N_A], u32[1][N_A]));
++      return Convert(T.i32, Bin('*', T.u32, u32[0], u32[1]));
++    }
++  },
++  __Math_clz32: {
++    arity: 1,
++    build: (u32) => Un('clz', T.i32, u32[0])
++  }
++};
++/** The call as `{ guard, value }`; guard is null when every operand is already a number. */
++const mathIntrinsic = (name, args) => {
++  const spec = mathIntrinsics[name];
++  if (spec == null || args.length !== spec.arity) return null;
++  const u32 = args.map(x => isRawInt(x) ? Convert(T.u32, x) : Un('touint32', T.u32, numValue(x)));
++  const guards = [];
++  for (const x of args) {
++    if (isRawNum(x)) continue;
++    const guard = JvIsNum(x);
++    // a guard that folded to a constant is no check: true drops it, false leaves the builtin
++    if (guard[N_KIND] === K.Const) {
++      if (guard[N_A] === 0) return null;
++    } else guards.push(guard);
++  }
++  return {
++    guard: guards.length > 1 ? Bin('&&', T.i32, guards[0], guards[1]) : guards[0] ?? null,
++    value: Box(Convert(T.f64, spec.build(u32), CONVERT_SIGNED), Const(T.i32, TYPES.number))
++  };
++};
+ const assignmentOp = op => op.slice(0, -1) || '=';
+ const logicalChecks = { '||': falsy, '&&': truthy, '??': nullish };
+ 
+@@ -2506,7 +2550,10 @@ const generateCall = (scope, decl) => {
+     const argv = userArgs.map(a => reuse(scope, generate(scope, a)));
+     if (decl._new && f.constr === false) return internalThrow(scope, 'TypeError', `${unhackName(name)} is not a constructor`);
+     const newTargetVal = decl._new ? materializeFunctionValue(scope, f, false) : null;
+-    return Call(f.index, buildDirectArgs(scope, decl, f, argv, newTargetVal, decl._thisArg ? reuse(scope, generate(scope, decl._thisArg)) : null), f.retType ?? T.jsval);
++    const direct = () => Call(f.index, buildDirectArgs(scope, decl, f, argv, newTargetVal, decl._thisArg ? reuse(scope, generate(scope, decl._thisArg)) : null), f.retType ?? T.jsval);
++    const intrinsic = decl._new ? null : mathIntrinsic(name, argv);
++    if (intrinsic) return intrinsic.guard ? Select(intrinsic.guard, intrinsic.value, direct()) : intrinsic.value;
++    return direct();
+   }
+ 
+   if (func && !hasSpread) {

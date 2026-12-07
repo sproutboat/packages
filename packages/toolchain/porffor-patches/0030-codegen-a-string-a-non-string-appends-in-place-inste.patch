@@ -1,0 +1,70 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: sproutboat <noreply@sproutboat.com>
+Date: Sun, 15 Nov 2026 00:00:00 +0000
+Subject: [PATCH] codegen: a string += a non-string appends in place instead of
+ copying
+
+A compound assignment used the in-place string builder (`porf_str_append`) only when the right
+operand was also a string, so `s += number` fell back to `porf_add`: `porf_str_concat` allocates
+and copies the whole of `s` on every step. Building a string from numbers is quadratic; study 117
+measured the string-build workload (`s += i % 10`, 200,000 steps) at 347 ms in sproutd against
+workerd's 4.8 ms, and 11.4 ms with this edit hand-applied to the generated C. The same script
+here (Porffor native, boat VM, p50 of 5 runs) goes from 345 ms to 16 ms; bun 21 ms.
+
+`appendOp` classifies both operands at run time. A string right operand appends as is, any other
+primitive is converted with ToString and appended (so `s += number` stops copying all of `s`), and
+an object keeps the general `+`: it ToPrimitive(default)s first, which differs from ToString's
+string hint for an object with both `valueOf` and `toString`. The right side is not trusted from a
+TS annotation for that choice, and the left side is always compared before appending: Porffor can
+mistype a module-level binding inside a hoisted function declaration, and `porf_str_append` reads
+its left operand as a string header, so an unguarded append on a retyped global would read the heap
+as string bytes (or fault). For the same reason the fallback is the untyped `+`, never the typed
+one, which could pick an unchecked strcat from the same wrong type.
+
+Nothing moves into `porf_add`: a plain `c = a + 1` never reaches this path, and a read of a builder
+(`t = s`) still seals it, so `t` and `c` keep their bytes.
+
+Class: upstream
+Pass: patchStringAppendCoercion
+Upstream: https://github.com/CanadaHonk/porffor/issues/505
+---
+ compiler/codegen.js | 22 ++++++++++++++--------
+ 1 file changed, 14 insertions(+), 8 deletions(-)
+
+diff --git a/compiler/codegen.js b/compiler/codegen.js
+index b0e438cd67807c532b9856af2b0398312bc317ee..6f855bc8beaa3f42f4fa14242b84a8fa1dda3950 100644
+--- a/compiler/codegen.js
++++ b/compiler/codegen.js
+@@ -1044,18 +1044,24 @@ const generateReturn = (scope, decl) => {
+ // a + b: both known primitive strings -> direct strcat, else the coercing concatStrings builtin
+ const knownStr = ty => ty === TYPES.string || ty === TYPES.bytestring;
+ // x += y on an append target (see porf_str_append): strings may extend x in place, else a normal +
++// both operands are classified at run time: a module-level binding can be retyped after a hoisted declaration
++// read it, and a TS annotation is no run-time guarantee. A string appends as is, any other primitive is
++// ToString'd (so s += number stops copying all of s), and an object keeps the general + for ToPrimitive(default).
+ const appendOp = (scope, left, right, leftType, rightType) => {
+-  if (left[N_TYPE] !== T.jsval || right[N_TYPE] !== T.jsval || leftType === TYPES.number || rightType === TYPES.number) return performOp(scope, '+', left, right, leftType, rightType);
++  if (left[N_TYPE] !== T.jsval || right[N_TYPE] !== T.jsval || leftType === TYPES.number) return performOp(scope, '+', left, right, leftType, rightType);
+   const l = reuse(scope, left), r = reuse(scope, right);
+-  if (knownStr(leftType) && knownStr(rightType)) return Call('porf_str_append', [ l, r ]);
+-
+   const isStrVal = x => Bin('==', T.i32, Bin('|', T.i32, JvType(x), Const(T.i32, 0b10000000)), Const(T.i32, TYPES.bytestring));
+-  const bothStr = tmp(scope, T.i32, Const(T.i32, 0));
+-  emitIf(scope, isStrVal(l), () => assign(scope, bothStr, isStrVal(r)));
+   const out = tmp(scope, T.jsval);
+-  emitIf(scope, bothStr,
+-    () => assign(scope, out, Call('porf_str_append', [ l, r ])),
+-    () => assign(scope, out, coerceValue(performOp(scope, '+', l, r, leftType, rightType), T.jsval)));
++  // the fallback is the untyped + on purpose: the static types describe the first assignment, and a wrongly
++  // known-string left would make the typed + pick an unchecked strcat
++  const plus = () => assign(scope, out, coerceValue(performOp(scope, '+', l, r, null, null), T.jsval));
++  const append = value => assign(scope, out, Call('porf_str_append', [ l, value ]));
++  const appendPrimitive = () => emitIf(scope, isStrVal(r),
++    () => append(r),
++    () => emitIf(scope, jvIsObject(r, reuse(scope, JvType(r))), plus,
++      () => append(builtinCall(scope, '__ecma262_ToString', [ r ]))));
++
++  emitIf(scope, isStrVal(l), appendPrimitive, plus);
+   return out;
+ };
+ // obj[key] += y: strings may become or extend ropes (see porf_rope_add)
