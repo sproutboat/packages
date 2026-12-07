@@ -3399,8 +3399,10 @@ if (Response.redirect == null) {
 }
 
 // #59: caches.default / caches.open(name) over the broker's cache.* ops (key on method+URL, no Vary yet).
-// Deliberately NOT async: #168 found coroutine-state corruption from nested `async function` calls accumulating
-// across requests. `await` on a non-promise still resolves at once, so callers read it like the spec version.
+// A promise from 2026-12-15, as in workerd; the plain value before it (#168 is why there is no `async function`).
+function __sbMaybePromise(value) {
+  return __sbCompatDate() >= "2026-12-15" ? Promise.resolve(value) : value;
+}
 if (globalThis.caches == null) {
   function __sbCacheKey(request) {
     return "GET " + (__sbIsStr(request) ? request : request.url);
@@ -3411,8 +3413,7 @@ if (globalThis.caches == null) {
     }
     match(request) {
       const r = __sbRpc("cache.match", { name: this._name, key: __sbCacheKey(request) });
-      if (!r.found) return undefined;
-      return new Response(r.body, { status: r.status, headers: r.headers });
+      return __sbMaybePromise(r.found ? new Response(r.body, { status: r.status, headers: r.headers }) : undefined);
     }
     put(request, response) {
       const method = __sbIsStr(request) ? "GET" : request.method;
@@ -3431,11 +3432,10 @@ if (globalThis.caches == null) {
       // A streamed body (a large blob-backed asset from env.ASSETS) reads as a Promise of the text: store it once it has
       // arrived (a Promise in the RPC would be JSON-serialized as {}). Every other body is a string, stored at once.
       const text = __sbRawBodyText(response);
-      if (text instanceof Promise) return text.then(store);
-      return store(text);
+      return __sbMaybePromise(text instanceof Promise ? text.then(store) : store(text));
     }
     delete(request) {
-      return !!__sbRpc("cache.delete", { name: this._name, key: __sbCacheKey(request) }).deleted;
+      return __sbMaybePromise(!!__sbRpc("cache.delete", { name: this._name, key: __sbCacheKey(request) }).deleted);
     }
   }
   const __sbCacheInstances = new Map();
@@ -3448,7 +3448,7 @@ if (globalThis.caches == null) {
         instance = new __SproutboatCache(key);
         __sbCacheInstances.set(key, instance);
       }
-      return instance;
+      return __sbMaybePromise(instance);
     },
   };
 }
@@ -12250,15 +12250,15 @@ globalThis.__sbInstallBindings = function (target, bindings) {
   }
 
   // #69: env.<NAME>.limit({ key }) -> { success, resetAt }, a fixed window of `limit` calls per `period` seconds. Both
-  // travel in the message so the op stays stateless; `resetAt` is epoch ms, for Retry-After.
-  // Returns sync like the other shims (CF's is a Promise; the runtime is sync).
+  // travel in the message so the op stays stateless; `resetAt` is epoch ms, for Retry-After. A promise from
+  // 2026-12-15 like Cloudflare's, the plain object before it.
   for (let i = 0; i < (bindings.ratelimiters || []).length; i++) {
     const rl = bindings.ratelimiters[i];
     target[rl.binding] = {
       limit(options) {
         const key = options && options.key != null ? String(options.key) : "";
         const r = __sbRpc("ratelimit.check", { name: rl.binding, key, limit: rl.limit, period: rl.period });
-        return { success: !!r.success, resetAt: Number(r.resetAt) || 0 };
+        return __sbMaybePromise({ success: !!r.success, resetAt: Number(r.resetAt) || 0 });
       },
     };
   }
