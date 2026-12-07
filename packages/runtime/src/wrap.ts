@@ -580,7 +580,16 @@ export function readBindingsFromEnv(): Bindings {
   const services: Array<{ binding: string; service: string }> = [];
   if (Array.isArray(parsed.services)) {
     for (const entry of parsed.services) {
-      if (isVarsObject(entry) && isVarsString(entry.binding) && isVarsString(entry.service)) {
+      if (!isVarsObject(entry)) continue;
+      const label = isVarsString(entry.binding) ? entry.binding : "<entry>";
+      for (const key of Object.keys(entry)) {
+        if (key === "binding" || key === "service") continue;
+        // Dropping entrypoint would silently reach the default export instead.
+        if (key === "entrypoint")
+          throw new Error(`bindings.services.${label}.entrypoint: named entrypoints are not supported yet`);
+        throw new Error(`bindings.services.${label}: unsupported field ${key}`);
+      }
+      if (isVarsString(entry.binding) && isVarsString(entry.service)) {
         services.push({ binding: entry.binding, service: entry.service });
       }
     }

@@ -176,6 +176,23 @@ test("services: valid entries parse; bad shapes and collisions are rejected", ()
   expect(collide.ok).toBe(false);
 });
 
+// A named entrypoint has nowhere to go: refuse it instead of silently binding the default export.
+test("services: entrypoint and any other extra field are refused, not dropped", () => {
+  const base = { name: "hello", main: "src/index.js", compatibility_date: "2026-09-06" };
+  const named = parseConfig(
+    JSON.stringify({ ...base, services: [{ binding: "AUTH", service: "auth-api", entrypoint: "AuthEntry" }] }),
+  );
+  expect(named.ok).toBe(false);
+  if (!named.ok)
+    expect(named.errors.join("\n")).toContain("services.AUTH.entrypoint: named entrypoints are not supported yet");
+
+  const props = parseConfig(
+    JSON.stringify({ ...base, services: [{ binding: "AUTH", service: "auth-api", props: { region: "eu" } }] }),
+  );
+  expect(props.ok).toBe(false);
+  if (!props.ok) expect(props.errors.join("\n")).toContain("services.AUTH: unsupported field props");
+});
+
 // Queues: a queue name and consumer settings on the binding, named as in wrangler.
 test("queues: accepts a name and consumer settings, and normalizes them", () => {
   const r = parseConfig(

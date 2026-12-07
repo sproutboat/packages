@@ -6,6 +6,7 @@ import {
   inlineDynamicImports,
   inlineImportMeta,
   inlineWorkersImports,
+  readBindingsFromEnv,
 } from "./wrap";
 
 const META = "const __sbImportMeta = ";
@@ -268,4 +269,29 @@ test("a bare import of cloudflare:workers or cloudflare:sockets binds nothing an
     expect(out).toContain("var a = 1;");
   }
   expect(inlineWorkersImports(`import "./x.js";`)).toBe(`import "./x.js";`);
+});
+
+test("readBindingsFromEnv refuses a service entry it cannot represent", () => {
+  const saved = process.env.SPROUTBOAT_BINDINGS_JSON;
+  try {
+    process.env.SPROUTBOAT_BINDINGS_JSON = JSON.stringify({
+      services: [{ binding: "AUTH", service: "auth-api" }],
+    });
+    expect(readBindingsFromEnv().services).toEqual([{ binding: "AUTH", service: "auth-api" }]);
+
+    process.env.SPROUTBOAT_BINDINGS_JSON = JSON.stringify({
+      services: [{ binding: "AUTH", service: "auth-api", entrypoint: "AuthEntry" }],
+    });
+    expect(() => readBindingsFromEnv()).toThrow(
+      "bindings.services.AUTH.entrypoint: named entrypoints are not supported yet",
+    );
+
+    process.env.SPROUTBOAT_BINDINGS_JSON = JSON.stringify({
+      services: [{ binding: "AUTH", service: "auth-api", props: { region: "eu" } }],
+    });
+    expect(() => readBindingsFromEnv()).toThrow("bindings.services.AUTH: unsupported field props");
+  } finally {
+    if (saved === undefined) delete process.env.SPROUTBOAT_BINDINGS_JSON;
+    else process.env.SPROUTBOAT_BINDINGS_JSON = saved;
+  }
 });
