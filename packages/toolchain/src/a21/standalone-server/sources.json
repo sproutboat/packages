@@ -32,7 +32,7 @@
     "porfforCommit": "0c135ce2f36fdd3467d5a58daa92283810705a51",
     "toolchainVersion": "0.26.1",
     "patchFingerprint": "d9f485cffe3c",
-    "composedShimA22Sha256": "9dc323dfdb357f8418e4ba4b07de48e8a4728c25a08a76cb13c79d5c0d440b97",
+    "composedShimA22Sha256": "0eb50994b31e3e8d2261e54c7ee436d0de9e0e5329f6d5d7f83de94644da3a25",
     "note": "The alpha 19 patch chain's output at the commit that vendored these files. Since then uws-shim.cpp has two hand edits (the bind host, SB_HOST, default 127.0.0.1; a streamed request body is dropped once its answer is complete, unless a read is parked on it); its contentSha256 and composedShimA22Sha256 above are of the edited file."
   }
 }
