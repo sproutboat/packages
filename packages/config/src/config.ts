@@ -369,15 +369,25 @@ function validateConfig(value: ConfigInput): ConfigValidation {
       errors.push('services must be an array of { binding: "NAME", service: "project-name" }');
     } else {
       services = [];
-      for (const entry of value.services) {
+      for (const [index, entry] of value.services.entries()) {
         const row = isRecord(entry) ? entry : null;
         const binding = row && isString(row.binding) ? row.binding : "";
         const service = row && isString(row.service) ? row.service : "";
+        const label = bindingName.test(binding) ? binding : `<entry ${index + 1}>`;
+        const extra = row ? Object.keys(row).filter((key) => key !== "binding" && key !== "service") : [];
+        for (const key of extra) {
+          // A named entrypoint would silently reach the default export instead, so refuse rather than drop it.
+          if (key === "entrypoint")
+            errors.push(`services.${label}.entrypoint: named entrypoints are not supported yet`);
+          else errors.push(`services.${label}: unsupported field ${key}`);
+        }
         if (!bindingName.test(binding) || !isProjectSlug(service)) {
           errors.push('services entries must be { binding: "NAME", service: "project-name" }');
-        } else if (services.some((s) => s.binding === binding)) {
-          errors.push(`services: duplicate binding ${binding}`);
-        } else services.push({ binding, service });
+          continue;
+        }
+        if (extra.length > 0) continue;
+        if (services.some((s) => s.binding === binding)) errors.push(`services: duplicate binding ${binding}`);
+        else services.push({ binding, service });
       }
     }
   }
