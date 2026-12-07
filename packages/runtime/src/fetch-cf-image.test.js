@@ -1,6 +1,6 @@
 // `cf.image` asks Cloudflare's image service for a resize. There is no such service here, so the fetch refuses it instead
-// of sending the request and handing back the unresized image. The prelude is prepended as text in production, so it is
-// lifted whole and its host globals are stubbed.
+// of sending the request and handing back the unresized image. Request comes from the standalone build's web classes:
+// Bun's own drops `cf`, which is the bug this covers.
 import { afterAll, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 
@@ -9,7 +9,31 @@ const source = readFileSync(new URL("./native-fetch-prelude.js", import.meta.url
 const load = new Function("Porffor", `${source}\nreturn __sbInstallFetch;`);
 const installFetch = load({ c: () => "" });
 
+const classesFile = readFileSync(
+  new URL("../../toolchain/src/a21/standalone-server/web-classes.js", import.meta.url),
+  "utf8",
+);
+const provenanceEnd = "// ---- end of provenance header ----\n";
+const classesSource = classesFile.slice(classesFile.indexOf(provenanceEnd) + provenanceEnd.length);
+const porffor = {
+  TYPES: {},
+  type: () => 0,
+  array: { new: () => [], fastPush: (array, value) => array.push(value) },
+  c: () => "",
+};
+// The file assigns each class on globalThis; a stand-in keeps them out of this process except Request.
+const classes = {};
+const sandbox = new Proxy(classes, {
+  get: (target, key) => (key in target ? target[key] : globalThis[key]),
+  set: (target, key, value) => ((target[key] = value), true),
+});
+// oxlint-disable-next-line no-function-constructor -- the classes are composed as text in the native build too
+const loadClasses = new Function("Porffor", "globalThis", `${classesSource}\nreturn globalThis;`);
+const web = loadClasses(porffor, sandbox);
+
 const realFetch = globalThis.fetch;
+const realRequest = globalThis.Request;
+globalThis.Request = web.Request;
 const hops = [];
 globalThis.__sbFetchUpstream = (op, msg) => {
   hops.push({ op, url: msg.url });
@@ -25,6 +49,7 @@ const at = (date) => {
 
 afterAll(() => {
   globalThis.fetch = realFetch;
+  globalThis.Request = realRequest;
   delete globalThis.__sbCompat;
 });
 
@@ -38,10 +63,20 @@ test("a fetch whose init asks for cf.image rejects and sends nothing", async () 
   expect(hops).toEqual([]);
 });
 
-test("a Request input that carries cf.image is refused the same way", async () => {
+test("a Request built with cf.image keeps it, and fetch refuses it", async () => {
   at("2026-12-15");
-  const request = new Request("https://example.com/photo.jpg");
-  request.cf = { image: { fit: "cover" } };
+  const request = new Request("https://example.com/photo.jpg", { cf: { image: { fit: "cover" } } });
+  expect(request.cf).toEqual({ image: { fit: "cover" } });
+  const error = await fetch(request).catch((e) => e);
+  expect(error).toBeInstanceOf(TypeError);
+  expect(error.message).toBe(refusal);
+  expect(hops).toEqual([]);
+});
+
+test("a Request copied from one with cf.image carries it, and fetch refuses it", async () => {
+  at("2026-12-15");
+  const request = new Request(new Request("https://example.com/photo.jpg", { cf: { image: { width: 320 } } }));
+  expect(request.cf).toEqual({ image: { width: 320 } });
   const error = await fetch(request).catch((e) => e);
   expect(error).toBeInstanceOf(TypeError);
   expect(error.message).toBe(refusal);

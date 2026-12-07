@@ -1027,6 +1027,8 @@ class Request {
     let body = null;
     let redirect = undefined;
     let signal = null;
+    // Cloudflare's per-request options, kept from 2026-12-15 so fetch(request) can see cf.image.
+    let cf = undefined;
     // The Request whose body this one takes, when init gives none.
     let source = null;
 
@@ -1037,6 +1039,7 @@ class Request {
       body = input._bodyStream != null ? input._bodyStream : input._bodyInit;
       redirect = input.redirect;
       if (input._signal != null) signal = input._signal;
+      if (input.cf !== undefined) cf = input.cf;
       if (body != null) source = input;
     } else if (input != null && Porffor.type(input) == Porffor.TYPES.object && input.href != null) url = input.href;
 
@@ -1049,6 +1052,7 @@ class Request {
       }
       if (init.redirect != null) redirect = init.redirect;
       if (init.signal !== undefined) signal = init.signal;
+      if (init.cf !== undefined) cf = init.cf;
     }
 
     const raw = (Porffor.type(url) | 0b10000000) == Porffor.TYPES.bytestring ? url : String(url);
@@ -1079,6 +1083,8 @@ class Request {
     } else this._bodyInit = Request._extractBody(body, this.headers);
     if (redirect != null) this._redirect = String(redirect);
     if (signal != null) this._signal = signal;
+    // Before this date a Request kept no cf; setting one then would be a visible change of its own.
+    if (cf !== undefined && Request._compat() >= '2026-12-15') this.cf = cf;
   }
 
   get redirect() { return this._redirect ?? 'follow'; }
@@ -1100,6 +1106,7 @@ class Request {
     const copy = new Request(this.url, { method: this.method, headers: this.headers, redirect: this._redirect, signal: this._signal });
     copy._bodyInit = Request._split(this);
     if (this._bodyLatin1 === true) copy._bodyLatin1 = true;
+    if (this.cf !== undefined) copy.cf = this.cf;
     return copy;
   }
   json() {
