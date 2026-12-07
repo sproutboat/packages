@@ -105,14 +105,19 @@ export function parseAssetsIgnore(text: string): (path: string, isDir: boolean) 
   };
 }
 
-/** Walk `dir` recursively, returning `{ "/path": {hash,size,type} }`. `_headers`/`_redirects` at the root are config, not servable files (#61) — see `readAssetRules`. */
+// Wrangler uploads dotfiles (so `/.well-known/` works) and only these names are still never published.
+const NEVER_UPLOAD = new Set([".git", ".assetsignore", ".DS_Store", "node_modules"]);
+const neverUpload = (name: string): boolean =>
+  NEVER_UPLOAD.has(name) || name.startsWith(".env") || name.startsWith(".dev.vars");
+
+/** Walk `dir` recursively, returning `{ "/path": {hash,size,type} }`. Dotfiles are files like in Wrangler; git, secrets and `node_modules` are not. `_headers`/`_redirects` at the root are config (#61) — see `readAssetRules`. */
 export function walkAssets(dir: string) {
   const out: AssetFiles = {};
   const ignorePath = join(dir, ".assetsignore");
   const ignored = existsSync(ignorePath) ? parseAssetsIgnore(readFileSync(ignorePath, "utf8")) : () => false;
   const recurse = (abs: string, rel: string): void => {
     for (const ent of readdirSync(abs, { withFileTypes: true })) {
-      if (ent.name.startsWith(".")) continue;
+      if (neverUpload(ent.name)) continue;
       if (ignored(posix.join(rel, ent.name), ent.isDirectory())) continue;
       if (rel === "" && (ent.name === "_headers" || ent.name === "_redirects")) continue;
       const childAbs = join(abs, ent.name);
