@@ -1,0 +1,100 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: sproutboat <noreply@sproutboat.com>
+Date: Sun, 15 Nov 2026 00:00:00 +0000
+Subject: [PATCH] codegen: a self-reference reuses the callee, not a new record
+ (P21)
+
+A recursive call materialized its callee through a per-activation `#func_cache` local, so
+every recursive call allocated an 8-byte function record for the value it was about to
+pass. The activation already holds that object: `#callee` is what the call site passed, and
+`lookup` already returns it for a self-reference read, so `f === f` and properties on the
+function were never the problem. Passing it on removes the allocation; the recursive call
+now carries the binding's object, and `new.target` in `new f()` inside `f` is f's value
+rather than a fresh record. A declaration whose binding is reassigned
+(`function f() {}; f = other`) names another value, so nothing is reused there.
+
+A direct call to a callee held in a closure (a nested function calling its parent by name)
+passed a cached record as well. When the callee takes `#callee` and its binding has a
+closure slot, it now passes that slot. A non-recursive direct-call-only helper has neither,
+and reading it through the env was a compile error (`missing closure env`) and dead code,
+so it is left alone.
+
+Class: upstream
+Pass: patchSelfReferenceCallee (P21)
+---
+ compiler/codegen.js | 26 ++++++++++++++++++++------
+ 1 file changed, 20 insertions(+), 6 deletions(-)
+
+diff --git a/compiler/codegen.js b/compiler/codegen.js
+index b0e438cd67807c532b9856af2b0398312bc317ee..d956f65809ec82847a4eec788692cf327c16b938 100644
+--- a/compiler/codegen.js
++++ b/compiler/codegen.js
+@@ -516,6 +516,12 @@ const materializeFunctionExpr = (scope, func, markReferenced = true) => {
+ 
+ const materializeFunctionValue = (scope, func, markReferenced = true) => {
+   if (staticFuncIdentity(func) && !hasClosureCaptures(func)) return funcRef(func, markReferenced);
++  // direct recursion: naming itself inside its own body is the callee the caller passed, so reuse it
++  // instead of a record per call. A reassigned declaration (function f() {}; f = other) names another value.
++  if (func === scope && func.selfAware && !func.ast?._reassigned) {
++    useFunctionValue(func, markReferenced);
++    return Local('#callee', T.jsval);
++  }
+   // per-iteration captures snapshot on every read, a cache can't tell iterations apart
+   if (getPerIterationClosureCaptureNames(func).length > 0) return makeFunctionValue(scope, func, markReferenced);
+   return cachedFunctionValue(scope, func, markReferenced);
+@@ -2111,12 +2117,12 @@ const makeArrayFromValues = (scope, values) => {
+ 
+ // positional args for a direct call: walk the callee's params, filling hidden params
+ // (#callee/#env/#newtarget/#this/#allargs/#rest) and the already-evaluated user args
+-const buildDirectArgs = (scope, decl, func, userArgs, newTargetVal, thisVal, envVal = null) => {
++const buildDirectArgs = (scope, decl, func, userArgs, newTargetVal, thisVal, envVal = null, calleeVal = null) => {
+   const out = [];
+   let ui = 0;
+   for (const p of func.params) {
+     switch (p.name) {
+-      case '#callee': out.push(materializeFunctionValue(scope, func, false)); break;
++      case '#callee': out.push(calleeVal ?? materializeFunctionValue(scope, func, false)); break;
+       case '#env': out.push(JvPtr(envVal ?? currentClosureEnv(scope))); break;
+       case '#newtarget': out.push(newTargetVal ?? valUndefined()); break;
+       case '#this': out.push(coerceValue(thisVal ?? createThisArg(scope, decl), p.type)); break;
+@@ -2462,15 +2468,15 @@ const generateCall = (scope, decl) => {
+   }
+ 
+   // resolve the callee to a known user func for a direct call
+-  let func, directCallEnv = iifeEnv, isBuiltin = false;
++  let func, binding, directCallEnv = iifeEnv, isBuiltin = false, closureBacked = false;
+   if (decl._funcIdx) func = funcByIndex(decl._funcIdx);
+   else {
+     const isBuiltinMember = decl.callee._builtinMember && name in builtinFuncs;
+     const [ variable, isGlobal ] = decl.callee.type === 'Identifier' && !isBuiltinMember ? lookupName(scope, name) : [];
+     // a function bound in an enclosing function is nearer than a global of the same (#N) name
+     const isLocal = variable != null && !(isGlobal && hasScopedNamedFunction(scope, name));
+-    const closureBacked = decl.callee.type === 'Identifier' && (decl.callee._closureFunc || scope.closureCaptures?.[name] || (!decl.callee._skipClosureOwnLocals && scope.closureOwnLocals?.[name]));
+-    const binding = decl.callee._resolvedVariable?.node ?? scope.closureCaptures?.[name]?.node ?? scope.closureOwnLocals?.[name]?.node;
++    closureBacked = decl.callee.type === 'Identifier' && (decl.callee._closureFunc || scope.closureCaptures?.[name] || (!decl.callee._skipClosureOwnLocals && scope.closureOwnLocals?.[name]));
++    binding = decl.callee._resolvedVariable?.node ?? scope.closureCaptures?.[name]?.node ?? scope.closureOwnLocals?.[name]?.node;
+     if (!isBuiltinMember && closureBacked && name && isFuncType(binding?.type) && directCallOnlyRefs(binding)) {
+       func = resolveNamedFunction(scope, name);
+       // per-iteration snapshot envs can't be recomputed from the caller's env
+@@ -2511,12 +2517,20 @@ const generateCall = (scope, decl) => {
+ 
+     coroTypeUsed(func);
+ 
++    // a callee held in a closure is its env slot: read the binding, not a record per call. Only
++    // when the callee takes #callee and the binding has a slot: a non-recursive direct-call-only
++    // helper has neither, and the env read would be dead code or a compile error.
++    const calleeUsesValue = func.params.some(p => p.name === '#callee') && binding != null &&
++      closureBindingNeedsSlot({ node: binding }) && (hasClosureOwnEnv(scope) || scope.closureAware);
++    const calleeVal = closureBacked && calleeUsesValue && !decl.callee._tdz && !decl.callee._tdzCheck ?
++      reuseBefore(scope, generate(scope, { ...decl.callee, _markFunctionReferenced: false }), decl.arguments) : null;
++
+     // evaluate every arg left-to-right up front, before #this creation (C doesn't order
+     // call args), args beyond the callee's arity still run
+     const argv = userArgs.map(a => reuse(scope, generate(scope, a)));
+     if (decl._new && func.constr === false) return internalThrow(scope, 'TypeError', `${unhackName(name)} is not a constructor`);
+     const newTargetVal = decl._new ? materializeFunctionValue(scope, func, false) : null;
+-    const args = buildDirectArgs(scope, decl, func, argv, newTargetVal, decl._thisArg ? reuse(scope, generate(scope, decl._thisArg)) : null, directCallEnv);
++    const args = buildDirectArgs(scope, decl, func, argv, newTargetVal, decl._thisArg ? reuse(scope, generate(scope, decl._thisArg)) : null, directCallEnv, calleeVal);
+     const call = Call(func.index, args, func.retType ?? T.jsval);
+     if (func.async || func.generator) call[N_C] = argv;
+     return call;
