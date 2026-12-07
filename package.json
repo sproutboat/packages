@@ -75,6 +75,7 @@
     "test:native-sqlite-lock": "bun packages/runtime/test/native-sqlite-lock.ts",
     "test:native-sqlite-landlock": "bun packages/runtime/test/native-sqlite-landlock.ts",
     "test:native-byte-text": "bun packages/runtime/test/native-byte-text.ts",
+    "test:native-request-partial": "bun packages/runtime/test/native-request-partial.ts",
     "test:native-request-streaming": "bun packages/runtime/test/native-request-streaming.ts",
     "test:native-http": "bun packages/runtime/test/native-http.ts",
     "test:native-websockets": "bun packages/runtime/test/native-websockets.ts",
