@@ -3706,6 +3706,10 @@ if (globalThis.crypto.getRandomValues == null) {
   };
   globalThis.btoa = function (data) {
     const text = String(data);
+    // One C pass for the usual input (Latin-1 units); the JS below takes everything else,
+    // so it alone decides what throws.
+    const fast = __sbBtoaNative(text);
+    if (fast !== "") return fast;
     const parts = [];
     let chunk = "";
     for (let i = 0; i < text.length; i += 3) {
@@ -3724,6 +3728,39 @@ if (globalThis.crypto.getRandomValues == null) {
     }
     parts.push(chunk);
     return parts.join("");
+  };
+}
+
+// TextEncoder.encode and TextDecoder.decode, the other two codecs of the base64 workload: the
+// loops move to C (libsprout-native, beside sb_b64_val), and the classes the runtime installed
+// keep everything the fast path does not take (fatal, streaming, BOM, other encodings, a non-string or non-Uint8Array input), so their JavaScript alone decides those answers.
+if (globalThis.TextEncoder != null && globalThis.TextDecoder != null) {
+  const encoderEncode = TextEncoder.prototype.encode;
+  TextEncoder.prototype.encode = function (input = "") {
+    const fast = __sbEncodeUtf8Native(input);
+    if (fast !== null) return fast;
+    return encoderEncode.call(this, input);
+  };
+  const decoderDecode = TextDecoder.prototype.decode;
+  TextDecoder.prototype.decode = function (input = undefined, options = undefined) {
+    // A Uint8Array is the common case: one C pass over the view, U+FFFD for an invalid
+    // sequence exactly as the JS below. A stream keeps its pending bytes and the 16-bit and
+    // windows-1252 labels have their own decoders, so all of those stay in JavaScript.
+    if (this.encoding === "utf-8" && !this.fatal && !(options && options.stream) && !(this._pending && this._pending.length > 0)) {
+      const fast = __sbDecodeUtf8Native(input);
+      if (fast !== null) {
+        // The JS decoder drops a leading BOM unless ignoreBOM, once per stream.
+        if (!this.ignoreBOM && !this._started && fast.length > 0 && fast.charCodeAt(0) === 0xfeff) {
+          this._started = false;
+          this._pending = [];
+          return fast.slice(1);
+        }
+        this._started = false;
+        this._pending = [];
+        return fast;
+      }
+    }
+    return decoderDecode.call(this, input, options);
   };
 }
 
@@ -5896,6 +5933,113 @@ static int sb_b64_val(unsigned c) {
   return -1;
 }
 
+// Base64 digit of a sextet, 0 to 63.
+static unsigned char sb_b64_char(unsigned v) {
+  return (unsigned char)(v < 26 ? 'A' + v : v < 52 ? 'a' + (v - 26) : v < 62 ? '0' + (v - 52) : v == 62 ? '+' : '/');
+}
+
+// TextEncoder.encode for a string held as UTF-16 (WIDE) or one unit per byte, exactly as the
+// class's JavaScript: a valid surrogate pair is four bytes, a lone surrogate U+FFFD. Run once
+// with no OUT to count, then again with OUT (K bytes of room) to fill. Returns the byte count.
+static size_t sb_utf8_encode_string(const unsigned char* s, int wide, size_t len, unsigned char* out) {
+  size_t k = 0;
+  for (size_t i = 0; i < len; i++) {
+    uint32_t c = sb_unit(s, wide, i);
+    if (c < 0x80) { if (out) out[k] = (unsigned char)c; k += 1; continue; }
+    if (c < 0x800) {
+      if (out) { out[k] = (unsigned char)(0xc0 | (c >> 6)); out[k + 1] = (unsigned char)(0x80 | (c & 0x3f)); }
+      k += 2; continue;
+    }
+    if (c >= 0xd800 && c <= 0xdbff && i + 1 < len) {
+      const uint32_t d = sb_unit(s, wide, i + 1);
+      if (d >= 0xdc00 && d <= 0xdfff) {
+        const uint32_t cp = 0x10000 + ((c - 0xd800) << 10) + (d - 0xdc00);
+        if (out) {
+          out[k] = (unsigned char)(0xf0 | ((cp >> 18) & 0xff));
+          out[k + 1] = (unsigned char)(0x80 | ((cp >> 12) & 0x3f));
+          out[k + 2] = (unsigned char)(0x80 | ((cp >> 6) & 0x3f));
+          out[k + 3] = (unsigned char)(0x80 | (cp & 0x3f));
+        }
+        k += 4; i++; continue;
+      }
+    }
+    if (c >= 0xd800 && c <= 0xdfff) c = 0xfffd;
+    if (out) {
+      out[k] = (unsigned char)(0xe0 | ((c >> 12) & 0xff));
+      out[k + 1] = (unsigned char)(0x80 | ((c >> 6) & 0x3f));
+      out[k + 2] = (unsigned char)(0x80 | (c & 0x3f));
+    }
+    k += 3;
+  }
+  return k;
+}
+
+// Strict WHATWG UTF-8 decode, exactly as TextDecoder.decode's JavaScript: an invalid sequence
+// becomes one U+FFFD and takes the bytes it had read. OUT has room for LEN units (a 4-byte
+// sequence gives two); *WIDE is set when a unit is above 0xff. Returns the unit count.
+static size_t sb_utf8_decode_utf8(const unsigned char* b, size_t len, uint16_t* out, int* wide) {
+  size_t k = 0;
+  size_t i = 0;
+  *wide = 0;
+  while (i < len) {
+    const unsigned a = b[i];
+    int32_t cp = -1;
+    size_t next = i + 1;
+    if (a < 0x80) cp = (int32_t)a;
+    else {
+      int need = 0;
+      unsigned lower = 0x80, upper = 0xbf;
+      if (a >= 0xc2 && a <= 0xdf) { need = 1; cp = (int32_t)(a & 0x1f); }
+      else if (a >= 0xe0 && a <= 0xef) { need = 2; cp = (int32_t)(a & 0x0f); if (a == 0xe0) lower = 0xa0; if (a == 0xed) upper = 0x9f; }
+      else if (a >= 0xf0 && a <= 0xf4) { need = 3; cp = (int32_t)(a & 0x07); if (a == 0xf0) lower = 0x90; if (a == 0xf4) upper = 0x8f; }
+      if (need == 0) cp = -1;
+      else {
+        int got = 0;
+        while (got < need) {
+          if (next >= len) break;
+          const unsigned c = b[next];
+          if (c < lower || c > upper) break;
+          lower = 0x80; upper = 0xbf;
+          cp = (cp << 6) | (int32_t)(c & 0x3f);
+          next++; got++;
+        }
+        if (got < need) cp = -1;
+      }
+    }
+    if (cp < 0) cp = 0xfffd;
+    if (cp > 0xffff) {
+      cp -= 0x10000;
+      out[k++] = (uint16_t)(0xd800 + (cp >> 10));
+      out[k++] = (uint16_t)(0xdc00 + (cp & 0x3ff));
+      *wide = 1;
+    } else {
+      out[k++] = (uint16_t)cp;
+      if (cp > 0xff) *wide = 1;
+    }
+    i = next;
+  }
+  return k;
+}
+
+// btoa for a Latin-1 string held as UTF-16 (WIDE) or one unit per byte, exactly as the JS.
+// OUT has room for four bytes per three units. Returns the encoded length, or 0 (with
+// nothing written) when a unit is above 0xff, so the caller's JavaScript throws.
+static size_t sb_btoa_units(const unsigned char* s, int wide, size_t len, unsigned char* out) {
+  size_t k = 0;
+  for (size_t i = 0; i < len; i += 3) {
+    const unsigned a = sb_unit(s, wide, i);
+    const unsigned b = i + 1 < len ? sb_unit(s, wide, i + 1) : 0;
+    const unsigned c = i + 2 < len ? sb_unit(s, wide, i + 2) : 0;
+    if (a > 0xff || b > 0xff || c > 0xff) return 0;
+    const unsigned v = (a << 16) | (b << 8) | c;
+    out[k++] = sb_b64_char((v >> 18) & 63);
+    out[k++] = sb_b64_char((v >> 12) & 63);
+    out[k++] = (unsigned char)(i + 1 < len ? sb_b64_char((v >> 6) & 63) : '=');
+    out[k++] = (unsigned char)(i + 2 < len ? sb_b64_char(v & 63) : '=');
+  }
+  return k;
+}
+
 `;
 
 // sproutd #22: __sbFromUtf8 for a string of bytes (one byte per unit) or a Uint8Array, in C.
@@ -6072,6 +6216,89 @@ function __sbAtobNative(text) {
           }
           if (!__bad) out = porf_box((f64)porf_native_fetch_alloc_bytestring((const char*)__o, __k), 195);
           if (__o != __stack) free(__o);
+        }
+      }
+    }
+  `;
+  return out;
+}
+
+// TextEncoder.encode for a string, in C. Returns null for anything else (and for an
+// allocation the fast path cannot use), so the class's JavaScript takes it.
+// oxlint-disable-next-line no-unused-vars -- `text` is read inside the RawC block below, not by JS.
+function __sbEncodeUtf8Native(text) {
+  let size = -1;
+  // oxlint-disable-next-line no-unused-expressions -- Porffor.c`...` is inline C the compiler consumes, not a JS expression.
+  Porffor.c`
+    if (text.type == 195 || text.type == 67) {
+      const unsigned char* __s = (const unsigned char*)(MEM + (u32)text.val + 4);
+      size = (f64)sb_utf8_encode_string(__s, text.type == 67, (size_t)*(u32*)(MEM + (u32)text.val), 0);
+    }
+  `;
+  if (size < 0) return null;
+  const out = new Uint8Array(size);
+  let filled = 0;
+  Porffor.c`
+    if (out.type == 81 && *(int32_t*)(MEM + (u32)out.val) == (int32_t)size && (text.type == 195 || text.type == 67)) {
+      const unsigned char* __s = (const unsigned char*)(MEM + (u32)text.val + 4);
+      unsigned char* __o = MEM + *(u32*)(MEM + (u32)out.val + 4) + 4;
+      sb_utf8_encode_string(__s, text.type == 67, (size_t)*(u32*)(MEM + (u32)text.val), __o);
+      filled = (f64)1;
+    }
+  `;
+  return filled === 1 ? out : null;
+}
+
+// TextDecoder.decode for a utf-8 Uint8Array or ArrayBuffer (or no input), in C. Returns null
+// for anything else, so the class's JavaScript takes it and decides what throws.
+// oxlint-disable-next-line no-unused-vars -- `input` is read inside the RawC block below, not by JS.
+function __sbDecodeUtf8Native(input) {
+  let out = null;
+  // oxlint-disable-next-line no-unused-expressions -- Porffor.c`...` is inline C the compiler consumes, not a JS expression.
+  Porffor.c`
+    const int __ab = input.type == 13;
+    const int __u8 = input.type == 81 && *(int32_t*)(MEM + (u32)input.val) >= 0;
+    if (__ab || __u8 || input.type == 0) {
+      const size_t __n = __ab ? (size_t)*(u32*)(MEM + (u32)input.val)
+        : __u8 ? (size_t)*(int32_t*)(MEM + (u32)input.val) : 0;
+      const unsigned char* __b = __ab ? (const unsigned char*)(MEM + (u32)input.val + 8)
+        : __u8 ? (const unsigned char*)(MEM + *(u32*)(MEM + (u32)input.val + 4) + 4) : 0;
+      uint16_t* __u = (uint16_t*)malloc(__n * 2 + 2);
+      if (__u) {
+        int __wide = 0;
+        const size_t __k = __n > 0 ? sb_utf8_decode_utf8(__b, __n, __u, &__wide) : 0;
+        if (__wide) {
+          const u32 __s = porf_native_fetch_alloc((u32)(4 + __k * 2), 67);
+          *(u32*)(MEM + __s) = (u32)__k;
+          memcpy(MEM + __s + 4, __u, __k * 2);
+          out = porf_box((f64)__s, 67);
+        } else {
+          for (size_t __i = 0; __i < __k; __i++) ((unsigned char*)__u)[__i] = (unsigned char)__u[__i];
+          out = porf_box((f64)porf_native_fetch_alloc_bytestring((const char*)__u, __k), 195);
+        }
+        free(__u);
+      }
+    }
+  `;
+  return out;
+}
+
+// btoa for a Latin-1 string, in C. Returns "" for anything else (a non-Latin-1 character
+// included), so the caller's JavaScript decides and throws.
+// oxlint-disable-next-line no-unused-vars -- `text` is read inside the RawC block below, not by JS.
+function __sbBtoaNative(text) {
+  let out = "";
+  // oxlint-disable-next-line no-unused-expressions -- Porffor.c`...` is inline C the compiler consumes, not a JS expression.
+  Porffor.c`
+    if (text.type == 195 || text.type == 67) {
+      const size_t __n = (size_t)*(u32*)(MEM + (u32)text.val);
+      if (__n > 0) {
+        const unsigned char* __s = (const unsigned char*)(MEM + (u32)text.val + 4);
+        unsigned char* __o = (unsigned char*)malloc((__n + 2) / 3 * 4 + 1);
+        if (__o) {
+          const size_t __k = sb_btoa_units(__s, text.type == 67, __n, __o);
+          if (__k > 0) out = porf_box((f64)porf_native_fetch_alloc_bytestring((const char*)__o, __k), 195);
+          free(__o);
         }
       }
     }
