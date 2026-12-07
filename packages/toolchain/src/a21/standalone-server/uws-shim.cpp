@@ -1419,11 +1419,13 @@ static bool handle_request(uWS::HttpResponse<false>* res, i32 method_ptr, i32 ur
       res->onAborted([pending]() {
         if (pending->finished || pending->aborted) return;
         pending->aborted = true;
-        sb_reqbody_aborted(pending->res);
+        auto* gone = pending->res;
         pending->res = nullptr;
         pending->cancel_reactions();
         pending->clear();
         delete pending;
+        // After: a read parked on the body fails here and runs JavaScript.
+        sb_reqbody_aborted(gone);
         collect_after_request();
       });
       porf_native_fetch_attach_response(response, pending, &pending->fulfill_reaction, &pending->reject_reaction);

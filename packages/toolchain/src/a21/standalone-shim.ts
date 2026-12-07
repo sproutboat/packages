@@ -187,8 +187,10 @@ static void handle_request(uWS::HttpResponse<false>* res, std::string_view metho
   res->onAborted([pending]() {
     if (pending->finished || pending->aborted) return;
     pending->aborted = true;
-    sb_reqbody_aborted(pending->res);
+    auto* gone = pending->res;
     pending->res = nullptr;
+    // Last: a read parked on the body fails here, and a handler that rejects on it replies (and frees pending) inside this call.
+    sb_reqbody_aborted(gone);
   });
   porf_native_fetch_dispatch_flat(pending, method.data(), method.size(), url.data(), url.size(), head.data(), head.size(), request_body.data(), request_body.size());
 }
