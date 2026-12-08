@@ -47,12 +47,52 @@ test("walkAssets hashes every file under a directory, posix keys", () => {
   mkdirSync(join(dir, "css"));
   writeFileSync(join(dir, "index.html"), "<h1>hi</h1>");
   writeFileSync(join(dir, "css", "app.css"), "body{}");
-  writeFileSync(join(dir, ".hidden"), "skip me");
   const files = walkAssets(dir);
   expect(Object.keys(files).sort()).toEqual(["/css/app.css", "/index.html"]);
   expect(files["/index.html"]).toMatchObject({ size: 11, type: "text/html; charset=utf-8" });
   expect(files["/index.html"].hash).toMatch(/^[0-9a-f]{64}$/);
   rmSync(dir, { recursive: true, force: true });
+});
+
+test("walkAssets uploads dotfiles like Wrangler, so /.well-known/ is served", () => {
+  const dir = mkdtempSync(join(tmpdir(), "sb-walk-dots-"));
+  try {
+    mkdirSync(join(dir, ".well-known", "agent-skills"), { recursive: true });
+    writeFileSync(join(dir, "index.html"), "<p>hi</p>");
+    writeFileSync(join(dir, ".hidden-file"), "keep");
+    writeFileSync(join(dir, ".well-known", "security.txt"), "Contact: x");
+    writeFileSync(join(dir, ".well-known", "agent-skills", "a.json"), "{}");
+    expect(Object.keys(walkAssets(dir)).sort()).toEqual([
+      "/.hidden-file",
+      "/.well-known/agent-skills/a.json",
+      "/.well-known/security.txt",
+      "/index.html",
+    ]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("walkAssets never uploads git, secrets, .DS_Store, .assetsignore or node_modules, at any depth", () => {
+  const dir = mkdtempSync(join(tmpdir(), "sb-walk-deny-"));
+  try {
+    mkdirSync(join(dir, ".git"), { recursive: true });
+    mkdirSync(join(dir, "node_modules", "x"), { recursive: true });
+    mkdirSync(join(dir, "sub", "node_modules"), { recursive: true });
+    writeFileSync(join(dir, "index.html"), "<p>hi</p>");
+    writeFileSync(join(dir, ".git", "config"), "[remote]");
+    writeFileSync(join(dir, ".DS_Store"), "junk");
+    writeFileSync(join(dir, ".env"), "SECRET=1");
+    writeFileSync(join(dir, ".env.local"), "SECRET=2");
+    writeFileSync(join(dir, ".dev.vars"), "SECRET=3");
+    writeFileSync(join(dir, ".assetsignore"), "");
+    writeFileSync(join(dir, "node_modules", "x", "i.js"), "0");
+    writeFileSync(join(dir, "sub", "node_modules", "i.js"), "0");
+    writeFileSync(join(dir, "sub", ".env.production"), "SECRET=4");
+    expect(Object.keys(walkAssets(dir)).sort()).toEqual(["/index.html"]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("walkAssets excludes _headers/_redirects at the root, but not nested files with those names", () => {
