@@ -30,6 +30,13 @@ export default {async fetch(request, env, ctx) {
     ctx.waitUntil(request.text().then((t) => { waited = "bytes:" + t.length; }, (e) => { waited = "error:" + e.message; }));
     return new Response("ok");
   }
+  if (path === "/wait-text-late") {
+    // Bytes are already buffered when the reader starts, in the same turn as the answer.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    waited = "pending";
+    ctx.waitUntil(request.text().then((t) => { waited = "bytes:" + t.length; }, (e) => { waited = "error:" + e.message; }));
+    return new Response("ok");
+  }
   if (path === "/waited") return new Response(waited);
   if (path === "/echo-transform") return new Response(request.body.pipeThrough(new TransformStream()));
   if (path === "/count") {
@@ -240,15 +247,22 @@ try {
     assert(after - before < 16, `RSS grew ${(after - before).toFixed(1)} MiB over ${3 * N} partly read 300 KiB bodies`);
 
   // A ctx.waitUntil reader of a body still arriving at the answer reads all of it.
-  for (let i = 0; i < 20; i++) {
-    assert.equal((await conn.request("/wait-text", body)).text, "ok");
-    let waited = "";
-    for (let tries = 0; tries < 100; tries++) {
-      waited = (await conn.request("/waited", new Uint8Array(1))).text;
-      if (waited !== "pending") break;
-      await Bun.sleep(5);
+  const big = new Uint8Array(3 * 1024 * 1024 + 5).fill(7);
+  for (const [route, sent] of [
+    ["/wait-text", body],
+    ["/wait-text-late", body],
+    ["/wait-text-late", big],
+  ] as const) {
+    for (let i = 0; i < 20; i++) {
+      assert.equal((await conn.request(route, sent)).text, "ok");
+      let waited = "";
+      for (let tries = 0; tries < 100; tries++) {
+        waited = (await conn.request("/waited", new Uint8Array(1))).text;
+        if (waited !== "pending") break;
+        await Bun.sleep(5);
+      }
+      assert.equal(waited, `bytes:${sent.length}`, `ctx.waitUntil(request.text()) on ${route}, ${sent.length} bytes`);
     }
-    assert.equal(waited, `bytes:${BODY}`, "ctx.waitUntil(request.text()) after an immediate answer");
   }
   // An echo through a transform still streams the whole body.
   for (let i = 0; i < 20; i++) {

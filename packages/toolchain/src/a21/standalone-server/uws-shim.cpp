@@ -1324,14 +1324,27 @@ static u32 sb_reqbody_responding(uWS::HttpResponse<false>* res) {
   return id;
 }
 
-// The response is complete (ended, or handed to a WebSocket). Nothing can read the body for it
-// any more, only ctx.waitUntil work, and a waitUntil reader that is reading (request.text(), a
-// reader loop) is parked on the body right now: the microtasks have drained. Such a body reads
-// on to its end; sb_reqbody_data drops it if that reader stops. Every other body is dropped now,
-// with what it buffered: before 2026-12-08 a body read in part and then left (a handler that read
-// one chunk and answered, or threw) kept the rest of its bytes for the process's life, 150 to
-// 250 MB per 1,000 300 KB requests. Bytes still on their way are discarded as they arrive (the id
-// is gone), so a keep-alive connection reads on to the next request.
+// Bodies answered with no read parked, checked once the JavaScript turn that answered has run its
+// jobs (a waitUntil reader started in that turn has parked or finished by then).
+static std::vector<u32> sb_reqbody_settling;
+static us_timer_t* sb_reqbody_settle_timer = nullptr;
+static void sb_reqbody_settle(struct us_timer_t*) {
+  std::vector<u32> ids;
+  ids.swap(sb_reqbody_settling);
+  for (const u32 id : ids) {
+    auto it = sb_reqbodies.find(id);
+    if (it != sb_reqbodies.end() && !it->second.waiter) sb_reqbody_forget(id);
+  }
+}
+
+// The response is complete (ended, or handed to a WebSocket). Only ctx.waitUntil work can read the
+// body now, and a waitUntil reader that is reading (request.text(), a reader loop) parks on it. A
+// body with a read parked reads on to its end; sb_reqbody_data drops it if that reader stops. Any
+// other body is dropped, with what it buffered, from a 1 ms timer: the turn that answered may have
+// started a reader whose first reads are still queued jobs. Before 2026-12-08 a body read in part
+// and then left (a handler that read one chunk and answered, or threw) kept the rest of its bytes
+// for the process's life, 150 to 250 MB per 1,000 300 KB requests. Bytes still on their way are
+// discarded as they arrive (the id is gone), so a keep-alive connection reads on to the next request.
 // `closing`: the connection closes with this response, so no more bytes will come; a parked read
 // fails instead (its timer is re-armed, not fired: this runs inside the JavaScript that answered).
 static void sb_reqbody_answered(u32 id, bool closing) {
@@ -1340,12 +1353,19 @@ static void sb_reqbody_answered(u32 id, bool closing) {
   if (it == sb_reqbodies.end()) return;
   SbReqBody& b = it->second;
   b.answered = true;
-  if (!b.waiter) { sb_reqbody_forget(id); return; }
+  if (!b.waiter) {
+    if (!sb_reqbody_settle_timer) sb_reqbody_settle_timer = us_create_timer((struct us_loop_t*)uWS::Loop::get(), 0, 0);
+    if (!sb_reqbody_settle_timer) { sb_reqbody_forget(id); return; }
+    if (sb_reqbody_settling.empty()) us_timer_set(sb_reqbody_settle_timer, sb_reqbody_settle, 1, 0);
+    sb_reqbody_settling.push_back(id);
+    return;
+  }
   if (!closing && !sb_rs_closing) return;
   b.failed = true;
   std::string().swap(b.buf);
   const u32 timer = b.waiter;
   b.waiter = 0;
+  porf_native_fetch_timer_clear(timer);
   porf_native_fetch_timer_start(timer, 1, 0);
 }
 static void sb_reqbody_answered(u32 id) { sb_reqbody_answered(id, false); }
