@@ -22,7 +22,7 @@
   },
   "files": {
     "uws-shim.cpp": {
-      "contentSha256": "e1746a93a401cf3c0f6f6dfb6b6abf3eeadc302c88fae2fc92418d189a8043cf"
+      "contentSha256": "83f7fb523209a61cfb4eb22eee534e3be4b320504eac1a80bb440d13bb233057"
     },
     "web-classes.js": {
       "contentSha256": "a0618c347c745017a66d210aa498a1907c9910629bdb1f3a4b120747459d0ff7"
@@ -32,7 +32,7 @@
     "porfforCommit": "0c135ce2f36fdd3467d5a58daa92283810705a51",
     "toolchainVersion": "0.26.1",
     "patchFingerprint": "d9f485cffe3c",
-    "composedShimA22Sha256": "30040cbfd5d2da71da1e825d5f4370a5e5453c73a911746a8d9d00149959c7ec",
-    "note": "The alpha 19 patch chain's output at the commit that vendored these files. Since then uws-shim.cpp has one hand edit (the bind host, SB_HOST, default 127.0.0.1); its contentSha256 and composedShimA22Sha256 above are of the edited file."
+    "composedShimA22Sha256": "6a258abb707d9a929019c25dfb13604133d07c8888646ce807674e4216b276e3",
+    "note": "The alpha 19 patch chain's output at the commit that vendored these files. Since then uws-shim.cpp has two hand edits (the bind host, SB_HOST, default 127.0.0.1; a streamed request body is dropped once its answer is complete, unless a read is parked on it); its contentSha256 and composedShimA22Sha256 above are of the edited file."
   }
 }

@@ -711,13 +711,16 @@ static bool is_forbidden_response_header(std::string_view key) {
 
 // sproutboat: streamed request bodies (request-streaming.ts)
 static void sb_reqbody_aborted(uWS::HttpResponse<false>* res);
-static void sb_reqbody_responding(uWS::HttpResponse<false>* res);
+static u32 sb_reqbody_responding(uWS::HttpResponse<false>* res);
+static void sb_reqbody_answered(u32 id);
+static void sb_reqbody_answered(u32 id, bool closing);
 // sproutboat: WebSockets (websockets.ts)
 static u32 sb_ws_response_id(uWS::HttpResponse<false>* res, i32 headers_entries_ptr, bool* upgrade);
 static void sb_ws_finish(uWS::HttpResponse<false>* res, u32 id, i32 headers_entries_ptr);
 // sproutboat B19: streamed responses
 struct SbStream {
   uWS::HttpResponse<false>* res = nullptr;
+  u32 reqbody = 0; // the request's streamed body: its answer is complete when this stream ends
   std::string pending;
   bool attached = false, ended = false, aborted = false;
 };
@@ -754,18 +757,21 @@ extern "C" void sb_stream_end(u32 id) {
   if (it == sb_streams.end()) return;
   SbStream& s = it->second;
   if (!s.attached && !s.aborted) { s.ended = true; return; }
+  const u32 reqbody = s.reqbody;
   if (!s.aborted) {
     auto* res = s.res;
     res->cork([res]() { res->end(); });
   }
   sb_streams.erase(it);
+  sb_reqbody_answered(reqbody);
 }
 
-static void sb_stream_attach(u32 id, uWS::HttpResponse<false>* res) {
+static void sb_stream_attach(u32 id, uWS::HttpResponse<false>* res, u32 reqbody) {
   auto it = sb_streams.find(id);
-  if (it == sb_streams.end()) { res->end(); return; }
+  if (it == sb_streams.end()) { res->end(); sb_reqbody_answered(reqbody); return; }
   SbStream& s = it->second;
   s.res = res;
+  s.reqbody = reqbody;
   s.attached = true;
   res->onAborted([id, res]() {
     sb_reqbody_aborted(res);
@@ -775,7 +781,7 @@ static void sb_stream_attach(u32 id, uWS::HttpResponse<false>* res) {
     found->second.res = nullptr;
   });
   if (!s.pending.empty()) { res->write(std::string_view(s.pending)); s.pending.clear(); }
-  if (s.ended) { res->end(); sb_streams.erase(it); }
+  if (s.ended) { res->end(); sb_streams.erase(it); sb_reqbody_answered(reqbody); }
 }
 
 // sproutboat: WebSockets
@@ -1039,7 +1045,7 @@ static inline int sb_read_value_fast(struct jsval value, const char** out_buf, s
 }
 
 static void write_response_value(uWS::HttpResponse<false>* res, struct jsval response, bool* aborted) {
-  sb_reqbody_responding(res);
+  const u32 reqbody = sb_reqbody_responding(res);
   struct NativeFetchResponseParts response_parts;
   porf_native_fetch_finalize_response(response.val, response.type, &response_parts);
   const i32 status = response_parts.status;
@@ -1100,8 +1106,8 @@ static void write_response_value(uWS::HttpResponse<false>* res, struct jsval res
   } else if (!raw_body || !body_buf) sb_read_value_fast(body_value, &body_buf, &body_len, &body_owned);
 
   if (!aborted || !*aborted) {
-    res->cork([res, status, headers_entries_ptr, body_buf, body_len, stream_id, sb_ws_id]() {
-      if (sb_ws_id || status == 101) { sb_ws_finish(res, sb_ws_id, headers_entries_ptr); return; }
+    res->cork([res, status, headers_entries_ptr, body_buf, body_len, stream_id, sb_ws_id, reqbody]() {
+      if (sb_ws_id || status == 101) { sb_ws_finish(res, sb_ws_id, headers_entries_ptr); sb_reqbody_answered(reqbody); return; }
       if (status != 200) res->writeStatus(lookup_status_line(status));
 
       const i32 headers_len = *((i32*)(porf_mem + headers_entries_ptr)) / 2;
@@ -1131,8 +1137,11 @@ static void write_response_value(uWS::HttpResponse<false>* res, struct jsval res
       }
 
       if (sb_rs_closing) res->writeHeader("Connection", "close"); // sproutboat: draining
-      if (stream_id) sb_stream_attach(stream_id, res); // sproutboat B19: the prelude pumps the body
-      else res->end(std::string_view(body_buf, body_len));
+      if (stream_id) sb_stream_attach(stream_id, res, reqbody); // sproutboat B19: the prelude pumps the body
+      else {
+        res->end(std::string_view(body_buf, body_len));
+        sb_reqbody_answered(reqbody);
+      }
     });
   }
 
@@ -1173,6 +1182,7 @@ extern "C" void porf_native_fetch_response_complete(void* raw_pending, f64 value
 
   if (!pending->aborted && pending->res) {
     if (is_reject) {
+      sb_reqbody_answered(sb_reqbody_responding(pending->res), true);
       respond_with_error(pending->res, "500 Internal Server Error", "native fetch promise rejected", true);
     } else {
       write_response_value(pending->res, { value, type }, &pending->aborted);
@@ -1192,6 +1202,7 @@ struct SbReqBody {
   size_t received = 0;
   u32 waiter = 0;
   bool ended = false, failed = false, paused = false, responding = false, read = false, closed = false;
+  bool answered = false; // the response is complete: only a read parked on the body keeps it
 };
 static std::unordered_map<u32, SbReqBody> sb_reqbodies;
 static std::unordered_map<uWS::HttpResponse<false>*, u32> sb_reqbody_by_res;
@@ -1268,8 +1279,17 @@ static void sb_reqbody_data(u32 id, std::string_view chunk, bool is_last) {
     b.res->pause();
   }
   sb_reqbody_wake(id);
+  // After the answer only a parked read keeps the body: woken, a reader still reading has
+  // parked again (the timer's callback drains the microtasks) or reached the end and closed
+  // it. One that took this chunk and stopped (it read part of the body, then answered or threw)
+  // never will: drop the rest instead of buffering it for the process's life.
+  it = sb_reqbodies.find(id);
+  if (it != sb_reqbodies.end() && it->second.answered && !it->second.waiter) sb_reqbody_forget(id);
 }
 
+// The client went away. The body can't be read to its end any more: a read in flight fails
+// (one that would have taken bytes already received fails too, rather than seeing a short
+// body end), and the body is forgotten. A later read finds no body and fails the same way.
 static void sb_reqbody_aborted(uWS::HttpResponse<false>* res) {
   auto r = sb_reqbody_by_res.find(res);
   if (r == sb_reqbody_by_res.end()) return;
@@ -1278,30 +1298,77 @@ static void sb_reqbody_aborted(uWS::HttpResponse<false>* res) {
   auto it = sb_reqbodies.find(id);
   if (it == sb_reqbodies.end()) return;
   it->second.res = nullptr;
-  if (!it->second.ended) it->second.failed = true;
+  if (!it->second.ended || !it->second.buf.empty()) it->second.failed = true;
   std::string().swap(it->second.buf);
   sb_reqbody_wake(id);
-  it = sb_reqbodies.find(id);
-  if (it != sb_reqbodies.end() && (it->second.closed || !it->second.read || it->second.failed)) sb_reqbody_forget(id);
+  sb_reqbody_forget(id);
 }
 
 // The response is about to be written. A body nothing has read yet never will be (the
-// handler has answered): drop it. One being read flows on, unpaused.
-static void sb_reqbody_responding(uWS::HttpResponse<false>* res) {
+// handler has answered): drop it. One being read flows on, unpaused (a streamed echo reads
+// it while the response is written). Returns the body's id for sb_reqbody_answered, 0 if none.
+static u32 sb_reqbody_responding(uWS::HttpResponse<false>* res) {
   auto r = sb_reqbody_by_res.find(res);
-  if (r == sb_reqbody_by_res.end()) return;
+  if (r == sb_reqbody_by_res.end()) return 0;
   const u32 id = r->second;
   auto it = sb_reqbodies.find(id);
-  if (it == sb_reqbodies.end()) return;
+  if (it == sb_reqbodies.end()) return 0;
   SbReqBody& b = it->second;
   b.responding = true;
   if (b.paused && b.res) { b.paused = false; b.res->resume(); }
   if (!b.read) {
     std::string().swap(b.buf);
-    if (b.ended) sb_reqbody_forget(id);
-    else b.failed = true;
+    if (b.ended) { sb_reqbody_forget(id); return 0; }
+    b.failed = true;
+  }
+  return id;
+}
+
+// Bodies answered with no read parked, checked once the JavaScript turn that answered has run its
+// jobs (a waitUntil reader started in that turn has parked or finished by then).
+static std::vector<u32> sb_reqbody_settling;
+static us_timer_t* sb_reqbody_settle_timer = nullptr;
+static void sb_reqbody_settle(struct us_timer_t*) {
+  std::vector<u32> ids;
+  ids.swap(sb_reqbody_settling);
+  for (const u32 id : ids) {
+    auto it = sb_reqbodies.find(id);
+    if (it != sb_reqbodies.end() && !it->second.waiter) sb_reqbody_forget(id);
   }
 }
+
+// The response is complete (ended, or handed to a WebSocket). Only ctx.waitUntil work can read the
+// body now, and a waitUntil reader that is reading (request.text(), a reader loop) parks on it. A
+// body with a read parked reads on to its end; sb_reqbody_data drops it if that reader stops. Any
+// other body is dropped, with what it buffered, from a 1 ms timer: the turn that answered may have
+// started a reader whose first reads are still queued jobs. Before 2026-12-08 a body read in part
+// and then left (a handler that read one chunk and answered, or threw) kept the rest of its bytes
+// for the process's life, 150 to 250 MB per 1,000 300 KB requests. Bytes still on their way are
+// discarded as they arrive (the id is gone), so a keep-alive connection reads on to the next request.
+// `closing`: the connection closes with this response, so no more bytes will come; a parked read
+// fails instead (its timer is re-armed, not fired: this runs inside the JavaScript that answered).
+static void sb_reqbody_answered(u32 id, bool closing) {
+  if (!id) return;
+  auto it = sb_reqbodies.find(id);
+  if (it == sb_reqbodies.end()) return;
+  SbReqBody& b = it->second;
+  b.answered = true;
+  if (!b.waiter) {
+    if (!sb_reqbody_settle_timer) sb_reqbody_settle_timer = us_create_timer((struct us_loop_t*)uWS::Loop::get(), 0, 0);
+    if (!sb_reqbody_settle_timer) { sb_reqbody_forget(id); return; }
+    if (sb_reqbody_settling.empty()) us_timer_set(sb_reqbody_settle_timer, sb_reqbody_settle, 1, 0);
+    sb_reqbody_settling.push_back(id);
+    return;
+  }
+  if (!closing && !sb_rs_closing) return;
+  b.failed = true;
+  std::string().swap(b.buf);
+  const u32 timer = b.waiter;
+  b.waiter = 0;
+  porf_native_fetch_timer_clear(timer);
+  porf_native_fetch_timer_start(timer, 1, 0);
+}
+static void sb_reqbody_answered(u32 id) { sb_reqbody_answered(id, false); }
 
 // -2 unknown or failed, -1 ended, 0 nothing yet, else the bytes waiting.
 extern "C" long long sb_reqbody_poll(unsigned int id) {
@@ -1372,11 +1439,13 @@ static bool handle_request(uWS::HttpResponse<false>* res, i32 method_ptr, i32 ur
       res->onAborted([pending]() {
         if (pending->finished || pending->aborted) return;
         pending->aborted = true;
-        sb_reqbody_aborted(pending->res);
+        auto* gone = pending->res;
         pending->res = nullptr;
         pending->cancel_reactions();
         pending->clear();
         delete pending;
+        // After: a read parked on the body fails here and runs JavaScript.
+        sb_reqbody_aborted(gone);
         collect_after_request();
       });
       porf_native_fetch_attach_response(response, pending, &pending->fulfill_reaction, &pending->reject_reaction);
@@ -1384,6 +1453,7 @@ static bool handle_request(uWS::HttpResponse<false>* res, i32 method_ptr, i32 ur
     }
 
     if (promise_state == 2) {
+      sb_reqbody_answered(sb_reqbody_responding(res), true);
       respond_with_error(res, "500 Internal Server Error", "native fetch promise rejected", true);
       if (roots) roots->clear();
       return true;

@@ -108,7 +108,7 @@ static bool sb_head_next(const std::string& head, size_t* at, std::string_view* 
 // sproutboat alpha 22: the response arrives flat from the bridge (status, the header blob, the body
 // bytes), already UTF-8 (or the raw bytes of an x-sb-raw-body response); nothing here reads the heap.
 static void write_response_value_flat(uWS::HttpResponse<false>* res, i32 status, const std::string& head, std::string_view body, bool head_request) {
-  sb_reqbody_responding(res);
+  const u32 reqbody = sb_reqbody_responding(res);
   u32 stream_id = 0; // sproutboat B19
   u32 sb_ws_id = 0; // sproutboat: WebSockets
   {
@@ -127,8 +127,8 @@ static void write_response_value_flat(uWS::HttpResponse<false>* res, i32 status,
     while (sb_head_next(head, &at, &name, &value))
       if (name == "content-length") declared_length = strtoll(std::string(value).c_str(), nullptr, 10);
   }
-  res->cork([res, status, &head, body, stream_id, sb_ws_id, head_request, declared_length]() {
-    if (sb_ws_id || status == 101) { sb_ws_finish(res, sb_ws_id, head); return; }
+  res->cork([res, status, &head, body, stream_id, sb_ws_id, head_request, declared_length, reqbody]() {
+    if (sb_ws_id || status == 101) { sb_ws_finish(res, sb_ws_id, head); sb_reqbody_answered(reqbody); return; }
     if (status != 200) res->writeStatus(lookup_status_line(status));
     size_t at = 0;
     std::string_view name, value;
@@ -136,9 +136,10 @@ static void write_response_value_flat(uWS::HttpResponse<false>* res, i32 status,
       if (!is_forbidden_response_header(name)) res->writeHeader(name, value);
     }
     if (sb_rs_closing) res->writeHeader("Connection", "close"); // sproutboat: draining
-    if (stream_id) sb_stream_attach(stream_id, res); // sproutboat B19: the prelude pumps the body
-    else if (head_request) res->endWithoutBody(declared_length >= 0 ? (size_t)declared_length : body.size());
+    if (stream_id) { sb_stream_attach(stream_id, res, reqbody); return; } // sproutboat B19: the prelude pumps the body
+    if (head_request) res->endWithoutBody(declared_length >= 0 ? (size_t)declared_length : body.size());
     else res->end(body);
+    sb_reqbody_answered(reqbody);
   });
 }
 
@@ -161,6 +162,7 @@ extern "C" void porf_native_fetch_response_complete_flat(void* raw_pending, i32 
   pending->finished = true;
   if (!pending->aborted && pending->res) {
     if (is_reject) {
+      sb_reqbody_answered(sb_reqbody_responding(pending->res), true);
       respond_with_error(pending->res, "500 Internal Server Error", "native fetch promise rejected", true);
     } else {
       const std::string head_blob(head, head_len);
@@ -185,8 +187,10 @@ static void handle_request(uWS::HttpResponse<false>* res, std::string_view metho
   res->onAborted([pending]() {
     if (pending->finished || pending->aborted) return;
     pending->aborted = true;
-    sb_reqbody_aborted(pending->res);
+    auto* gone = pending->res;
     pending->res = nullptr;
+    // Last: a read parked on the body fails here, and a handler that rejects on it replies (and frees pending) inside this call.
+    sb_reqbody_aborted(gone);
   });
   porf_native_fetch_dispatch_flat(pending, method.data(), method.size(), url.data(), url.size(), head.data(), head.size(), request_body.data(), request_body.size());
 }
