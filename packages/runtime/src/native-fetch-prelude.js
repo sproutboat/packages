@@ -16968,17 +16968,32 @@ function __sbIngressStreamingSetup() {
 // request.body for a streamed request: chunks as the server receives them.
 function __sbIngressStream(request, id) {
   let closed = false;
+  // The read parked on the server's timer, if any: its timer and the pull it resolves.
+  let parked = null;
   const close = () => {
     if (!closed) {
       closed = true;
       __sbReqBodyOp("c", id, "");
+      // A body closed while a read waits on it (a pipe whose destination terminated cancels it mid-read): the server forgets the
+      // body, so nothing would ever fire that timer. Before 2026-12-07 it stayed, with its closure, for the worker's life (a
+      // timerfd each in sproutd: the memory survey's streaming-json worker died at its 1,024 descriptors).
+      if (parked) {
+        const pending = parked;
+        parked = null;
+        __sbClearTimeout(pending.timer);
+        pending.resolve();
+      }
     }
   };
   const step = (controller, resolve) => {
     const state = Number(__sbReqBodyOp("p", id, ""));
     if (state === 0) {
       // Nothing yet: the server fires this timer when bytes, the end or an error arrive.
-      const timer = __sbSetTimeout(() => step(controller, resolve), 2147483647);
+      const timer = __sbSetTimeout(() => {
+        parked = null;
+        step(controller, resolve);
+      }, 2147483647);
+      parked = { timer, resolve };
       __sbReqBodyOp("w", id, timer);
       return;
     }
@@ -16993,14 +17008,20 @@ function __sbIngressStream(request, id) {
     }
     resolve();
   };
-  const stream = new ReadableStream({
-    pull(controller) {
-      return new Promise((resolve) => step(controller, resolve));
+  // highWaterMark 0: the stream pulls only when the app reads. With the default (1) it pulled once on its own, and that first poll
+  // marked the body as read, so an app that answered without reading it no longer had the body closed by its answer: the worker
+  // kept every such body (2026-12-07 memory survey, conditional-response) until its memory limit failed an allocation.
+  const stream = new ReadableStream(
+    {
+      pull(controller) {
+        return new Promise((resolve) => step(controller, resolve));
+      },
+      cancel() {
+        close();
+      },
     },
-    cancel() {
-      close();
-    },
-  });
+    { highWaterMark: 0 },
+  );
   request.body = stream;
   // The bytes of the whole body, read through the stream (so bodyUsed and locking hold).
   const all = async () => {
