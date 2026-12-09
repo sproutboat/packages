@@ -144,3 +144,18 @@ test("a set wins over an unset in the same header block, matching edge behavior"
     }).headers.get("etag"),
   ).toBe("custom");
 });
+
+test("a found asset carries workerd's default cache-control, and a rule replaces it", () => {
+  const plain = response("/file", { found: true, status: 200, type: "text/plain", body: "x", hash: "abc" });
+  expect(plain.headers.get("cache-control")).toBe("public, max-age=0, must-revalidate");
+  // A generated missing response is not a file: no default.
+  expect(response("/missing", { status: 404, found: false, body: "Not Found" }).headers.has("cache-control")).toBe(
+    false,
+  );
+  const rules = { headers: parseHeaders("/file\n  Cache-Control: max-age=600") };
+  expect(
+    response("/file", { found: true, status: 200, type: "text/plain", body: "x", hash: "abc", rules }).headers.get(
+      "cache-control",
+    ),
+  ).toBe("max-age=600");
+});
