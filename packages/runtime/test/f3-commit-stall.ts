@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
-// Storage S12d, F3 (review 095): measurement tool, not a test. Does the per-commit page-cache drop (sb_ltx_drop_commit) stall writers or neighbours? Writer and idle
+// Storage S12d, F3: measurement tool, not a test. Does the per-commit page-cache drop (sb_ltx_drop_commit) stall writers or neighbours? Writer and idle
 // processes run the embedded transport's own C (variants: off = no drops, S12b; drop = S12c) and report insert/request latency, drop-call time and /proc pressure.
 // SB_TEST_SQLITE_DIR=DIR (sqlite3.h, sqlite3.o) bun test/f3-commit-stall.ts WORKDIR OUT.json [--variants off,drop] [--writers 1,4] [--idle 4] [--rows N] [--requests N] [--group 0|1]
 const [work, out, ...rest] = process.argv.slice(2);

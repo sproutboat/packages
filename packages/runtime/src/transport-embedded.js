@@ -59,7 +59,7 @@ extern int sqlite3_db_release_memory(sqlite3*);
 extern long long sqlite3_soft_heap_limit64(long long);
 extern long long sqlite3_memory_used(void);
 
-// baronunread/sproutboat#176 — defined in render.js, alongside
+// sproutboat/sproutboat#176 — defined in render.js, alongside
 // porf_native_fetch_read_value (which every inline-C block below already
 // calls with no forward declaration of its own — that one gets one from
 // Porffor's own generated prototypes, this one doesn't, since it's a local
@@ -1094,7 +1094,7 @@ static int sb_ltx_checkpoint(sb_ltx_state *s, int persist) {
 // The epoch floor: the host role's reseed wipes the spool when this host takes over a shard, and with it the position record above, so
 // the clock would be the only number left; a host whose clock is behind the previous leader's last epoch would number its epochs below
 // what every replica already applied and they would be skipped for good. The reseed leaves the epoch the replica's file has reached in
-// epoch-floor (decimal, beside the position record); the next epoch is numbered above it (independent review 029, M4).
+// epoch-floor (decimal, beside the position record); the next epoch is numbered above it.
 static uint64_t sb_ltx_epoch_floor(const char *root) {
   char path[SB_LTX_PATH], text[64];
   if (snprintf(path, sizeof(path), "%s/epoch-floor", root) >= sizeof(path))
@@ -2102,7 +2102,7 @@ static int (*sb_baseline_hook)(const char* text, size_t length);
 static void sb_baseline_run(const char* path);
 static int sb_baseline_due(void);
 static void sb_baseline_done_free(void);
-// Storage S12d (review 095, F1): the host kills a worker whose CPU since its request began exceeds the app's cpu-ms, and the pass runs inside a request, so the
+// Storage S12d: the host kills a worker whose CPU since its request began exceeds the app's cpu-ms, and the pass runs inside a request, so the
 // pass budgets from the process CPU at the request's start, not from its own. The prelude calls sb_request_begin at every request's entry (a worker takes one
 // fetch turn at a time); it costs a clock read only while a pass may still run (SB_LTX_BASELINE on, state not 2). The anchor is only used when it is recent:
 // a pass that starts outside any request (a timer, a long-idle worker) has no request to charge, and budgets from its own start as before.
@@ -2621,7 +2621,7 @@ static int sb_db_close_path(const char* path) {
     if (sb_dbs[i] && strcmp(sb_db_names[i], path) == 0) return sb_db_close(i) ? -1 : 1;
   return 0;
 }
-// ---- Storage S12: the baseline pass (design 059 S12; N3 of review 029; the gate of review 089) ----
+// ---- Storage S12: the baseline pass (design 059 S12) ----
 // Capture takes a file's first snapshot when a worker opens it, so a database no worker has opened since capture was turned on (a dormant
 // Durable Object, an unused D1 database) is in no log. Before the first captured file of this process opens, with SB_LTX_BASELINE=1 (the
 // host sets it with a capture scope and the owner lock) and no valid DATA/.capture-baseline, this pass opens every existing file of the scope's
@@ -2691,7 +2691,7 @@ static long long sb_baseline_deadline_ms, sb_baseline_cpu_soft_ms, sb_baseline_m
 static int sb_baseline_skipped, sb_baseline_fresh, sb_baseline_deferred;
 static long long sb_baseline_spent_ms;  // CPU the request had spent when the pass began (0 with no request anchor)
 static long long sb_baseline_hard_ms;   // the pass's hard stop, in CPU ms from the request's start
-// CPU one MiB of a base image costs, in microseconds. Measured on romeo (host SQLite, S12_MEASURE in native-storage-s12.ts, 8 to 256 MiB, page
+// CPU one MiB of a base image costs, in microseconds. Measured on a Linux x86-64 host (host SQLite, S12_MEASURE in native-storage-s12.ts, 8 to 256 MiB, page
 // sizes 512 to 65536, warm and cold cache): 4.1 to 5.3 ms per MiB. Rounded up by half. The pass never starts a file that would not fit its CPU limit.
 #define SB_BASELINE_US_PER_MIB 8000
 // An app with a cpu-ms below this does not get the pass at all (F2).
@@ -2984,7 +2984,7 @@ static void sb_putjson(sb_buf* b, const char* s, size_t n) {
   }
   sb_put(b, "\"", 1);
 }
-// baronunread/sproutboat#189 -- sb_putjson for bytes that are UTF-8 text
+// sproutboat/sproutboat#189 -- sb_putjson for bytes that are UTF-8 text
 // (SQLite TEXT, its error messages). The reply reaches JS as a bytestring, one
 // char per byte, so a raw multi-byte sequence came back as Latin-1 mojibake
 // ("café" as "cafÃ©"). Escaping every code point >= 0x80 as \uXXXX keeps the
@@ -3168,7 +3168,7 @@ static int sb_bind_params(sqlite3_stmt* st, const char* json) {
 
 // --- R2 bodies, without the JSON detour or the SQLite detour ----------------
 // An object's bytes never enter a JSON frame (they arrive as their own string
-// parameter) and never enter SQLite either (baronunread/sproutboat#56): they
+// parameter) and never enter SQLite either (sproutboat/sproutboat#56): they
 // go straight to their own file under "<data-dir>/r2-blobs/", named by a hash
 // of bucket+key so unicode keys and directory traversal are both non-issues.
 // Doubling every object through SQLite's own page cache on top of the buffer
@@ -4347,7 +4347,7 @@ static size_t sb_fetch_max(void) {
 }
 
 // EGRESS:BEGIN
-// baronunread/sproutboat#174: fetch() never connects to a private or reserved
+// sproutboat/sproutboat#174: fetch() never connects to a private or reserved
 // address. The resolved address is checked, never the hostname, so DNS
 // rebinding has nothing to race. Same table, algorithm and message as
 // @sproutboat/runtime's src/egress.ts; egress.test.ts compiles this block and
@@ -5971,7 +5971,7 @@ function __sbR2PutRaw(path, bucket, key, body, httpJson, customJson) {
     char* __custom = (char*)malloc(__cl + 1); memcpy(__custom, __c, __cl); __custom[__cl] = 0;
     if (__co) free(__co);
 
-    // baronunread/sproutboat#184 -- read raw, not through porf_native_fetch_
+    // sproutboat/sproutboat#184 -- read raw, not through porf_native_fetch_
     // read_value's bytestring branch, which always UTF-8-encodes (correct for
     // genuine text, wrong for opaque bytes -- request.body off a raw HTTP
     // upload is exactly that). R2 is object storage: put()/get() need to be

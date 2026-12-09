@@ -1004,7 +1004,7 @@
 
 ### Minor Changes
 
-- 4dd16b7: `fetch()` reaches any public address and never a private or reserved one (baronunread/sproutboat#174). The `outbound` allowlist is gone.
+- 4dd16b7: `fetch()` reaches any public address and never a private or reserved one (sproutboat/sproutboat#174). The `outbound` allowlist is gone.
   
   - Both backends, the broker and the standalone client, check the address they resolved, not the hostname, so DNS rebinding can't get past the check. The broker connects to the vetted address and verifies TLS against the name.
   - Blocked: loopback, RFC 1918, link-local and cloud metadata, CGNAT, benchmarking, documentation, multicast and reserved ranges, IPv6 ULA and link-local, and the IPv4 address inside IPv4-mapped, NAT64 and 6to4 addresses.
@@ -1017,7 +1017,7 @@
 
 ### Patch Changes
 
-- 5dba469: Binary data survives KV and outbound `fetch()` bodies (baronunread/sproutboat#233, and the request half of #232).
+- 5dba469: Binary data survives KV and outbound `fetch()` bodies (sproutboat/sproutboat#233, and the request half of #232).
   - **KV:** `put()` of an `ArrayBuffer` or any typed array stores its bytes, flagged binary, instead of `String(view)` (`"0,1,2,..."`). `get(key, type | { type })` supports `"text"`, `"json"` and `"arrayBuffer"` as in Workers: a binary value read as text decodes as UTF-8, and a text value read as `arrayBuffer` is its UTF-8 encoding. `"stream"` throws a clear error. Existing stores gain the `binary` column on first use.
   - **`fetch()` and service-binding request bodies:** an `ArrayBuffer` or view is sent as its exact bytes in both transports, instead of `"0,1,2,..."`. The standalone HTTP client also stopped truncating bodies at the first NUL byte.
 
@@ -1025,25 +1025,25 @@
 
 ### Patch Changes
 
-- 5bf4ea6: The handler bundle runs in its own function scope inside the generated module (part of baronunread/sproutboat#238). It used to be spliced into the prelude's top level, and Porffor resolves top-level names module-wide, so a bundle with its own top-level `const URL = ...` (uuid exports one) replaced the `URL` class the prelude extends and the binary died at startup with `Cannot get property of null`. Static imports from a direct-ESM handler stay at module top level.
+- 5bf4ea6: The handler bundle runs in its own function scope inside the generated module (part of sproutboat/sproutboat#238). It used to be spliced into the prelude's top level, and Porffor resolves top-level names module-wide, so a bundle with its own top-level `const URL = ...` (uuid exports one) replaced the `URL` class the prelude extends and the binary died at startup with `Cannot get property of null`. Static imports from a direct-ESM handler stay at module top level.
 
 ## 0.13.3
 
 ### Patch Changes
 
-- 733bd9e: Outbound `fetch()` and service-binding responses keep binary bodies intact (baronunread/sproutboat#232). `arrayBuffer()` and `bytes()` on a fetched response used to go through Porffor's `text()`, which the runtime overrides to decode UTF-8, so binary bodies collapsed; they now read the raw bytes. Through the broker, `fetch` and `service.fetch` sent over a v1 frame now get the upstream body as raw bytes in the frame's binary section instead of `TextDecoder` output. v0 frames, which already-deployed sprouts use, are unchanged, and a new sprout talking to an older broker falls back to the previous text behaviour.
+- 733bd9e: Outbound `fetch()` and service-binding responses keep binary bodies intact (sproutboat/sproutboat#232). `arrayBuffer()` and `bytes()` on a fetched response used to go through Porffor's `text()`, which the runtime overrides to decode UTF-8, so binary bodies collapsed; they now read the raw bytes. Through the broker, `fetch` and `service.fetch` sent over a v1 frame now get the upstream body as raw bytes in the frame's binary section instead of `TextDecoder` output. v0 frames, which already-deployed sprouts use, are unchanged, and a new sprout talking to an older broker falls back to the previous text behaviour.
 
 ## 0.13.2
 
 ### Patch Changes
 
-- dc6539c: Log uncaught handler exceptions to stderr before answering 500, as `Uncaught (in fetch) Error: ...` (and `scheduled` / `alarm` for those triggers). A thrown or rejected handler used to produce a bare 500 with nothing logged, which hid baronunread/sproutboat#168 entirely.
+- dc6539c: Log uncaught handler exceptions to stderr before answering 500, as `Uncaught (in fetch) Error: ...` (and `scheduled` / `alarm` for those triggers). A thrown or rejected handler used to produce a bare 500 with nothing logged, which hid sproutboat/sproutboat#168 entirely.
 
 ## 0.13.1
 
 ### Patch Changes
 
-- ebee2ad: Non-ASCII text read back from bindings no longer comes back garbled (baronunread/sproutboat#189). D1 rows, KV values, cached bodies, R2 metadata and SQLite error messages returned "café" as "cafÃ©" in both standalone builds and broker-backed deployments: the reply JSON is UTF-8, but it reached the handler one char per byte. Replies are now escaped to ASCII before parsing. Outbound `fetch()` bodies and BLOB columns keep their raw bytes.
+- ebee2ad: Non-ASCII text read back from bindings no longer comes back garbled (sproutboat/sproutboat#189). D1 rows, KV values, cached bodies, R2 metadata and SQLite error messages returned "café" as "cafÃ©" in both standalone builds and broker-backed deployments: the reply JSON is UTF-8, but it reached the handler one char per byte. Replies are now escaped to ASCII before parsing. Outbound `fetch()` bodies and BLOB columns keep their raw bytes.
 
 ## 0.13.0
 
@@ -1062,10 +1062,10 @@
 
 ### Minor Changes
 
-- 4a7fe62: Cache API: `caches.default` / `caches.open(name)` (baronunread/sproutboat#59), with `match()`/`put()`/`delete()` backed by both transports (broker's `cache.*` ops and the standalone embedded transport, so behavior matches whichever way the app deploys). Keyed on method+URL for v1 (no `Vary` support yet). `put()` throws for a non-GET request, matching the spec; a 206 status or an explicit `no-store`/`private` `Cache-Control` is a silent no-op rather than an error, matching Workers' own `caches.default`. TTL derives from `s-maxage` (preferred) or `max-age`; entries with neither have no expiry.
+- 4a7fe62: Cache API: `caches.default` / `caches.open(name)` (sproutboat/sproutboat#59), with `match()`/`put()`/`delete()` backed by both transports (broker's `cache.*` ops and the standalone embedded transport, so behavior matches whichever way the app deploys). Keyed on method+URL for v1 (no `Vary` support yet). `put()` throws for a non-GET request, matching the spec; a 206 status or an explicit `no-store`/`private` `Cache-Control` is a silent no-op rather than an error, matching Workers' own `caches.default`. TTL derives from `s-maxage` (preferred) or `max-age`; entries with neither have no expiry.
   
-  Deliberately synchronous, not Promise-returning: every other buffered-body method this runtime already ships (`text()`/`json()`/`arrayBuffer()`/`blob()`/`formData()`) is sync too, and this runtime's own coroutine machinery has a known, still-open memory-corruption issue tied specifically to nested `async function` calls accumulating across many requests (baronunread/sproutboat#168) — no reason to add more async surface here. `await caches.default.match(...)` still reads correctly: awaiting a non-promise value resolves to it immediately.
-- 96f97e2: `Request`/`Response` gain `formData()` (baronunread/sproutboat#60), parsing the buffered body synchronously — `application/x-www-form-urlencoded` via the existing `URLSearchParams` shim, `multipart/form-data` by hand (RFC 7578 boundary parsing, file fields come back as `Blob`s). Also adds `bytes()` (the `Uint8Array` shorthand over `arrayBuffer()`) to both classes. Everything is feature-detected, so this is a no-op the moment Porffor ships either natively.
+  Deliberately synchronous, not Promise-returning: every other buffered-body method this runtime already ships (`text()`/`json()`/`arrayBuffer()`/`blob()`/`formData()`) is sync too, and this runtime's own coroutine machinery has a known, still-open memory-corruption issue tied specifically to nested `async function` calls accumulating across many requests (sproutboat/sproutboat#168) — no reason to add more async surface here. `await caches.default.match(...)` still reads correctly: awaiting a non-promise value resolves to it immediately.
+- 96f97e2: `Request`/`Response` gain `formData()` (sproutboat/sproutboat#60), parsing the buffered body synchronously — `application/x-www-form-urlencoded` via the existing `URLSearchParams` shim, `multipart/form-data` by hand (RFC 7578 boundary parsing, file fields come back as `Blob`s). Also adds `bytes()` (the `Uint8Array` shorthand over `arrayBuffer()`) to both classes. Everything is feature-detected, so this is a no-op the moment Porffor ships either natively.
 
 ### Patch Changes
 
@@ -1075,14 +1075,14 @@
 
 ### Minor Changes
 
-- d0e2c05: `request.cf` gains `httpProtocol`, `tlsVersion`, and `tlsCipher` (baronunread/sproutboat#128). Like `clientIp` (#163), these are only populated when the direct peer is listed in `SB_TRUSTED_PROXIES` and it forwarded the corresponding `x-sb-http-protocol` / `x-sb-tls-version` / `x-sb-tls-cipher` header — otherwise they stay absent rather than a guessed or faked value. `colo`, ASN, and geo fields remain out of scope (no GeoIP database on the box).
+- d0e2c05: `request.cf` gains `httpProtocol`, `tlsVersion`, and `tlsCipher` (sproutboat/sproutboat#128). Like `clientIp` (#163), these are only populated when the direct peer is listed in `SB_TRUSTED_PROXIES` and it forwarded the corresponding `x-sb-http-protocol` / `x-sb-tls-version` / `x-sb-tls-cipher` header — otherwise they stay absent rather than a guessed or faked value. `colo`, ASN, and geo fields remain out of scope (no GeoIP database on the box).
 
 ## 0.10.0
 
 ### Minor Changes
 
-- 7287d9b: KV: native key expiration (baronunread/sproutboat#58). `env.KV.put(key, value, { expirationTtl })` / `{ expiration }` now match the Cloudflare Workers contract: `expirationTtl` is seconds from now (rejected below 60, matching CF), `expiration` is an absolute unix-seconds timestamp. An expired key reads as absent from `get()` and is omitted from `list()`; the row is hard-deleted lazily the next time it's touched by a get. No new transport op — both `expirationTtl` and `expiration` are optional fields on the existing `kv.put` frame, so an older broker/prelude pair that ignores them keeps working exactly as before.
-- 7287d9b: Version metadata binding (baronunread/sproutboat#126). `sproutboat.jsonc` gains a `version_metadata` key naming a binding (like wrangler's `[version_metadata]`), and `wrapNativeFetchHandler` bakes `env.<binding> = { id, tag, timestamp }` directly into the module at build time — no broker round trip. `id`/`tag`/`timestamp` are supplied by the caller (the CLI derives them from the artifact digest, the project name, and the build time); this package only wires the config field through and does the baking.
+- 7287d9b: KV: native key expiration (sproutboat/sproutboat#58). `env.KV.put(key, value, { expirationTtl })` / `{ expiration }` now match the Cloudflare Workers contract: `expirationTtl` is seconds from now (rejected below 60, matching CF), `expiration` is an absolute unix-seconds timestamp. An expired key reads as absent from `get()` and is omitted from `list()`; the row is hard-deleted lazily the next time it's touched by a get. No new transport op — both `expirationTtl` and `expiration` are optional fields on the existing `kv.put` frame, so an older broker/prelude pair that ignores them keeps working exactly as before.
+- 7287d9b: Version metadata binding (sproutboat/sproutboat#126). `sproutboat.jsonc` gains a `version_metadata` key naming a binding (like wrangler's `[version_metadata]`), and `wrapNativeFetchHandler` bakes `env.<binding> = { id, tag, timestamp }` directly into the module at build time — no broker round trip. `id`/`tag`/`timestamp` are supplied by the caller (the CLI derives them from the artifact digest, the project name, and the build time); this package only wires the config field through and does the baking.
 
 ## 0.9.6
 
@@ -1178,7 +1178,7 @@
 
 ### Minor Changes
 
-- 6998a15: R2 object bytes no longer live inside SQLite, on either transport (baronunread/sproutboat#56). Every `put()` used to bind the whole object into a `body` column, and every `get()` read it back out — doubling the object through SQLite's own page cache/WAL machinery on top of the buffer it already arrived in, which was the real driver of #56's "large uploads make memory skyrocket" complaint (the JSON-escaping half of that was already fixed in #63).
+- 6998a15: R2 object bytes no longer live inside SQLite, on either transport (sproutboat/sproutboat#56). Every `put()` used to bind the whole object into a `body` column, and every `get()` read it back out — doubling the object through SQLite's own page cache/WAL machinery on top of the buffer it already arrived in, which was the real driver of #56's "large uploads make memory skyrocket" complaint (the JSON-escaping half of that was already fixed in #63).
   
   Objects now live in their own file under `r2-blobs/`, named by a hash of bucket+key (so unicode keys and directory traversal are non-issues):
   
@@ -1189,11 +1189,11 @@
   
   Verified end-to-end against both transports (kitchen-sink's full conformance suite, 24/24 standalone + 27/27 broker) and with new unit tests for file-backed persistence, the `:memory:` fallback, and a real binary round-trip over the v1 wire protocol.
   
-  **Known limitation found while verifying this, not fixed here:** a binary `put()` body (bytes ≥ 0x80) is corrupted on the way *in*, before it ever reaches storage: `porf_native_fetch_read_value` (the function every inline-C string read in the runtime goes through) always UTF-8-encodes a Latin-1-range string on read, which is correct for genuine text but wrong for opaque bytes coming off a raw HTTP body. This predates this change (the old SQLite-blob path had the identical corruption) and is not something the storage backend can fix. It needs an input-side counterpart to `#176`'s `x-sb-raw-body` marker, or real `ArrayBuffer`/`Uint8Array` body support (the upstream ask was filed as Porffor #386 and later retracted; see `https://github.com/baronunread/sproutboat/blob/main/patches/upstream/request-body-report-386.md`).
+  **Known limitation found while verifying this, not fixed here:** a binary `put()` body (bytes ≥ 0x80) is corrupted on the way *in*, before it ever reaches storage: `porf_native_fetch_read_value` (the function every inline-C string read in the runtime goes through) always UTF-8-encodes a Latin-1-range string on read, which is correct for genuine text but wrong for opaque bytes coming off a raw HTTP body. This predates this change (the old SQLite-blob path had the identical corruption) and is not something the storage backend can fix. It needs an input-side counterpart to `#176`'s `x-sb-raw-body` marker, or real `ArrayBuffer`/`Uint8Array` body support (the upstream ask was filed as Porffor #386 and later retracted; see `https://github.com/sproutboat/sproutboat/blob/main/patches/upstream/request-body-report-386.md`).
 
 ### Patch Changes
 
-- 188d8e4: Fix (baronunread/sproutboat#184): a `put()` body (R2, both transports) with bytes ≥ 0x80 was corrupted on the way *in*, before storage: `porf_native_fetch_read_value` (the one function every inline-C string read in the runtime funnels through) always UTF-8-encodes a Latin-1-range value, correct for genuine text, wrong for opaque bytes off a raw HTTP upload. A 256-byte binary upload landed as 384 stored bytes.
+- 188d8e4: Fix (sproutboat/sproutboat#184): a `put()` body (R2, both transports) with bytes ≥ 0x80 was corrupted on the way *in*, before storage: `porf_native_fetch_read_value` (the one function every inline-C string read in the runtime funnels through) always UTF-8-encodes a Latin-1-range value, correct for genuine text, wrong for opaque bytes off a raw HTTP upload. A 256-byte binary upload landed as 384 stored bytes.
   
   `__sbR2PutRaw` (embedded) and `__sbCallBin` (broker, the only caller that ever passes it a real body) now try `porf_native_fetch_read_raw_bytes` first, falling back to the normal encoding path only for a genuine multi-byte JS string (which isn't a "bytestring" and so isn't eligible for the raw read anyway). This predates the #56 storage change — the old SQLite-blob `put()` called the identical `read_value`, so it was equally corrupted; the existing R2 conformance check never caught it because it only ever exercises a plain ASCII string.
   
@@ -1207,7 +1207,7 @@
 
 ### Patch Changes
 
-- c2b0359: Fix (baronunread/sproutboat#179): `__sbEntry` called `handlers.fetch()` (and
+- c2b0359: Fix (sproutboat/sproutboat#179): `__sbEntry` called `handlers.fetch()` (and
   the `scheduled`/`queue`/`alarm` trigger paths) with no try/catch at all. Any
   synchronous throw, or an async handler's rejected promise, propagated all the
   way up and took down the entire process — not just the request that hit it,
@@ -1228,7 +1228,7 @@
 
 ### Patch Changes
 
-- d798206: Fix (baronunread/sproutboat#181): 0.6.4's `__sbToBytes` rewrite fixed the large
+- d798206: Fix (sproutboat/sproutboat#181): 0.6.4's `__sbToBytes` rewrite fixed the large
   input it targeted and badly regressed the small one. An app hashing ~150-byte
   values through `crypto.subtle.digest` on every request lost **64% of its
   throughput** (4,700 to 1,680 req/s), tripled its p50 (4.6ms to 13.4ms) and grew
@@ -1268,7 +1268,7 @@
 
 ### Patch Changes
 
-- 8ef3148: Fix (baronunread/sproutboat#180): `__sbToBytes` built its result with repeated
+- 8ef3148: Fix (sproutboat/sproutboat#180): `__sbToBytes` built its result with repeated
   `s +=` in a loop, the same `O(n^2)` bug class the `__sbFromUtf8` fix in 0.6.3
   addressed, just on the encode side. Porffor's strings have no rope/cons
   optimization, so `+=` in a loop copies the whole accumulated string on every
@@ -1330,7 +1330,7 @@
 
 ### Patch Changes
 
-- bd06ce7: Fix (baronunread/sproutboat#181): a handler calling `.text()`/`.json()` on a
+- bd06ce7: Fix (sproutboat/sproutboat#181): a handler calling `.text()`/`.json()` on a
   Response built from raw wire bytes — the assets binding, outbound `fetch()`,
   or a service-binding `fetch()`, the three places that set the `x-sb-raw-body`
   marker for #176 — got the bytes back undecoded instead of as real text. Those
@@ -1364,7 +1364,7 @@
 
 ### Patch Changes
 
-- 806c21e: Fix (baronunread/sproutboat#176): #172's bytestring UTF-8 encoding fix broke
+- 806c21e: Fix (sproutboat/sproutboat#176): #172's bytestring UTF-8 encoding fix broke
   the assets binding, which reads a file's bytes off disk into a `bytestring`
   specifically so they pass through the wire untouched — a `bytestring`
   carrying real text a handler built and one carrying opaque file bytes are the
@@ -1396,7 +1396,7 @@
 
 ### Minor Changes
 
-- ae8c7a8: `ctx.waitUntil` (baronunread/sproutboat#57): `fetch(request, ctx)` now takes a
+- ae8c7a8: `ctx.waitUntil` (sproutboat/sproutboat#57): `fetch(request, ctx)` now takes a
   second argument with `waitUntil(promise)`. Registered promises are drained,
   in-process and sequentially, after the handler returns and before the turn
   completes, capped at 25s for the whole batch — a task still running past that
@@ -1409,7 +1409,7 @@
   dropped the moment the 204 went out) — both are now awaited.
   
   Additive: a handler that ignores the second `fetch` argument is unaffected.
-- ae8c7a8: `ctx.waitUntil` for `scheduled` and `queue` (baronunread/sproutboat#171):
+- ae8c7a8: `ctx.waitUntil` for `scheduled` and `queue` (sproutboat/sproutboat#171):
   both now take the same second `ctx` argument as `fetch`, drained the same way.
   
   Also fixes a real bug found while wiring it up: `scheduled` and `queue` were
@@ -1427,7 +1427,7 @@
 
 ### Patch Changes
 
-- 5b76f6b: Fix (baronunread/sproutboat#132): the banned-API capability check matched a bare
+- 5b76f6b: Fix (sproutboat/sproutboat#132): the banned-API capability check matched a bare
   identifier (`\bprocess\b`), so a locally-declared `function process()` — zod v4
   declares exactly that — failed the check as readily as a real read of the Node
   global. Now requires a member access (`process.env`, no whitespace around the
@@ -1446,7 +1446,7 @@
 
 ### Minor Changes
 
-- Rate limiter (baronunread/sproutboat#69): `env.<NAME>.limit({ key })` now
+- Rate limiter (sproutboat/sproutboat#69): `env.<NAME>.limit({ key })` now
   returns `{ success, resetAt }`. `resetAt` is epoch milliseconds for when the
   fixed window rolls and the counter clears, returned on every call (hit or
   miss), so a rejection can carry an accurate `Retry-After`:
@@ -1458,7 +1458,7 @@
 
 ### Minor Changes
 
-- `crypto.subtle` subset (baronunread/sproutboat#133): `digest` (SHA-256 / SHA-384
+- `crypto.subtle` subset (sproutboat/sproutboat#133): `digest` (SHA-256 / SHA-384
   / SHA-512) and HMAC `importKey` / `sign` / `verify` over a raw key. Enough for
   JWTs and hand-rolled sessions; no ECDSA, AES or key wrapping.
   
@@ -1468,7 +1468,7 @@
   is transport-independent and lets a handler drop a vendored pure-JS SHA-256.
   Verified against NIST vectors on both transports; surface is exactly standard so
   it deletes cleanly when Porffor ships Web Crypto (CanadaHonk/porffor#347).
-- Rate Limiting binding (baronunread/sproutboat#69): `env.<NAME>.limit({ key }) ->
+- Rate Limiting binding (sproutboat/sproutboat#69): `env.<NAME>.limit({ key }) ->
   { success }`.
   
   - Config: `ratelimiters: [{ binding, limit, period }]` in `sproutboat.jsonc` —
@@ -1479,7 +1479,7 @@
     the message so the op stays stateless.
   - `ponytail`: fixed window, so a burst across the boundary can briefly reach
     ~2x; swap for a two-window weighted count if that matters.
-- `crypto.scryptVerify(password, salt, expected, { N, r, p })` (baronunread/sproutboat#153):
+- `crypto.scryptVerify(password, salt, expected, { N, r, p })` (sproutboat/sproutboat#153):
   a scrypt (RFC 7914) implementation as inline C — PBKDF2-HMAC-SHA256 (reusing
   #133's HMAC) + Salsa20/8 + BlockMix + ROMix.
   
@@ -1506,12 +1506,12 @@
   - `request.cf.clientIp` is populated from the connection's remote address
     (`x-sb-remote-addr`, appended by the server and stripped from client input),
     with `SB_TRUSTED_PROXIES` resolving `X-Forwarded-For` behind a reverse proxy.
-    IPv4-mapped IPv6 peers are folded to dotted form. (baronunread/sproutboat#163)
+    IPv4-mapped IPv6 peers are folded to dotted form. (sproutboat/sproutboat#163)
   - `env.<D1>.backup(name?)` — a Sproutboat extension: an online, integrity-checked
     single-file snapshot via `VACUUM INTO`, on both the embedded and broker
-    transports. New `d1.backup` op. (baronunread/sproutboat#164)
+    transports. New `d1.backup` op. (sproutboat/sproutboat#164)
   - The embedded transport caches prepared statements per database (FIFO, 32/db)
-    instead of recompiling the SQL on every binding op. (baronunread/sproutboat#155)
+    instead of recompiling the SQL on every binding op. (sproutboat/sproutboat#155)
 
 ## 0.2.0
 

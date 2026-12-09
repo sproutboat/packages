@@ -9,7 +9,7 @@ Porffor.c`
 #include <pthread.h>
 #include <time.h>
 
-// baronunread/sproutboat#176 — defined in render.js, alongside
+// sproutboat/sproutboat#176 — defined in render.js, alongside
 // porf_native_fetch_read_value (which every inline-C block below already
 // calls with no forward declaration of its own — that one gets one from
 // Porffor's own generated prototypes, this one doesn't, since it's a local
@@ -150,7 +150,7 @@ static int sb_broker_roundtrip(const char* req, size_t req_len, char** resp_out,
   return rc;
 }
 
-// baronunread/sproutboat#189 -- the broker writes its reply JSON as UTF-8,
+// sproutboat/sproutboat#189 -- the broker writes its reply JSON as UTF-8,
 // but it reaches JS as a bytestring, one char per byte, so any non-ASCII text
 // (a D1 row, a KV value, a cached body) came back as Latin-1 mojibake. Non-ASCII
 // bytes only ever sit inside JSON strings, so rewriting each UTF-8 sequence as
@@ -1332,7 +1332,7 @@ function __sbCallBin(reqJson, body) {
   Porffor.c`
     const char* __j; size_t __jl; char* __jo = 0;
     porf_native_fetch_read_value(reqJson, &__j, &__jl, &__jo);
-    // baronunread/sproutboat#184 -- the only real (non-empty) body this ever
+    // sproutboat/sproutboat#184 -- the only real (non-empty) body this ever
     // carries today is an R2 put(); read raw, not through read_value's
     // bytestring branch, which always UTF-8-encodes (right for text, wrong
     // for opaque bytes off a raw HTTP upload). A genuine multi-byte JS string

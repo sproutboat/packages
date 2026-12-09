@@ -1556,7 +1556,7 @@ test("service: forwards through the edge with the target's Host header", async (
   };
   const b = make({
     bindings: svcBindings,
-    services: { AUTH: "auth-api.andrea.example.com" },
+    services: { AUTH: "auth-api.example.com" },
     edgeUrl: "http://127.0.0.1:8080/",
     fetchImpl,
   });
@@ -1575,7 +1575,7 @@ test("service: forwards through the edge with the target's Host header", async (
   // The path and query survive; the destination is the edge, and the Host
   // header is what actually routes it to the target deployment.
   expect(seen[0].url).toBe("http://127.0.0.1:8080/verify?token=abc");
-  expect(seen[0].host).toBe("auth-api.andrea.example.com");
+  expect(seen[0].host).toBe("auth-api.example.com");
   expect(seen[0].method).toBe("POST");
   expect(seen[0].body).toBe('{"t":1}');
 });
@@ -1600,7 +1600,7 @@ test("service: a call reaches the edge on loopback, which plain fetch() may not"
   const fetchImpl: FetchLike = async () => new Response("ok", { status: 200 });
   const b = make({
     bindings: svcBindings,
-    services: { AUTH: "auth-api.andrea.example.com" },
+    services: { AUTH: "auth-api.example.com" },
     edgeUrl: "http://127.0.0.1:8080/",
     fetchImpl,
     resolveImpl: async () => [{ address: "127.0.0.1" }],

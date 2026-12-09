@@ -452,7 +452,7 @@ try {
     );
   }
 
-  // 5b. The epoch floor (independent review 029, M4): the reseed of a promoted host wipes the spool, and a host whose clock is behind the
+  // 5b. The epoch floor: the reseed of a promoted host wipes the spool, and a host whose clock is behind the
   // previous leader's last epoch must still number its epochs above what the replica holds: `epoch-floor` in the spool root.
   {
     const dir = await fresh();

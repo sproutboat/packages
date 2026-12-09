@@ -1,4 +1,4 @@
-// baronunread/sproutboat#174: fetch() never reaches a private or reserved address; both backends check the address
+// sproutboat/sproutboat#174: fetch() never reaches a private or reserved address; both backends check the address
 // they connect to, never the hostname. This table is the one source of truth: the C copy is generated from it
 // (`bun run gen:egress`) and a test fails on drift. `SB_EGRESS_ALLOW` (`*` or exact addresses) belongs to the operator.
 

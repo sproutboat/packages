@@ -54,7 +54,7 @@ const alwaysForbidden: Rule[] = [
   // is still refused below (nodeSpecifierUsed).
   { test: ({ masked }) => /\brequire\s*\(/.test(masked), message: "CommonJS require is not supported" },
   { test: ({ masked }) => /\bXMLHttpRequest\s*\(/.test(masked), message: "XMLHttpRequest is not supported" },
-  // baronunread/sproutboat#132 - a bare identifier match flags a *local* `function process()` as readily as the global (zod v4 declares one). A Node/Bun/Deno API is
+  // sproutboat/sproutboat#132 - a bare identifier match flags a *local* `function process()` as readily as the global (zod v4 declares one). A Node/Bun/Deno API is
   // always reached through a member access or `new`; requiring that shape lets a local binding through. No whitespace around the `.`: real member access is contiguous.
   // Before GUARDED_GLOBALS_DATE the plain pattern runs over the raw text, words in strings and comments included, as it always did.
   nodeGlobalRule,

@@ -511,7 +511,7 @@ try {
     assert(Number(await d.send("open d1 Fresh")) >= 0);
     assert.equal(await d.send("state"), "3 1", "waiting: cut by the budget");
     assert(!(await exists(marker(dir))), "a cut pass writes no marker");
-    // The app keeps its handle open the whole time (no close, no reopen): its later calls on it still continue the pass (review 093, N1).
+    // The app keeps its handle open the whole time (no close, no reopen): its later calls on it still continue the pass.
     for (let i = 0; i < 12 && (await d.send("state")) !== "2 1"; i++) {
       await Bun.sleep(60);
       assert.match(await d.send("sql d1 Fresh SELECT 1"), /^0 /);
