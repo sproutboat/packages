@@ -1094,7 +1094,7 @@ static int sb_ltx_checkpoint(sb_ltx_state *s, int persist) {
 // The epoch floor: the host role's reseed wipes the spool when this host takes over a shard, and with it the position record above, so
 // the clock would be the only number left; a host whose clock is behind the previous leader's last epoch would number its epochs below
 // what every replica already applied and they would be skipped for good. The reseed leaves the epoch the replica's file has reached in
-// epoch-floor (decimal, beside the position record); the next epoch is numbered above it (independent review 029, M4).
+// epoch-floor (decimal, beside the position record); the next epoch is numbered above it.
 static uint64_t sb_ltx_epoch_floor(const char *root) {
   char path[SB_LTX_PATH], text[64];
   if (snprintf(path, sizeof(path), "%s/epoch-floor", root) >= sizeof(path))
@@ -2102,7 +2102,7 @@ static int (*sb_baseline_hook)(const char* text, size_t length);
 static void sb_baseline_run(const char* path);
 static int sb_baseline_due(void);
 static void sb_baseline_done_free(void);
-// Storage S12d (review 095, F1): the host kills a worker whose CPU since its request began exceeds the app's cpu-ms, and the pass runs inside a request, so the
+// Storage S12d: the host kills a worker whose CPU since its request began exceeds the app's cpu-ms, and the pass runs inside a request, so the
 // pass budgets from the process CPU at the request's start, not from its own. The prelude calls sb_request_begin at every request's entry (a worker takes one
 // fetch turn at a time); it costs a clock read only while a pass may still run (SB_LTX_BASELINE on, state not 2). The anchor is only used when it is recent:
 // a pass that starts outside any request (a timer, a long-idle worker) has no request to charge, and budgets from its own start as before.
@@ -2621,7 +2621,7 @@ static int sb_db_close_path(const char* path) {
     if (sb_dbs[i] && strcmp(sb_db_names[i], path) == 0) return sb_db_close(i) ? -1 : 1;
   return 0;
 }
-// ---- Storage S12: the baseline pass (design 059 S12; N3 of review 029; the gate of review 089) ----
+// ---- Storage S12: the baseline pass (design 059 S12) ----
 // Capture takes a file's first snapshot when a worker opens it, so a database no worker has opened since capture was turned on (a dormant
 // Durable Object, an unused D1 database) is in no log. Before the first captured file of this process opens, with SB_LTX_BASELINE=1 (the
 // host sets it with a capture scope and the owner lock) and no valid DATA/.capture-baseline, this pass opens every existing file of the scope's

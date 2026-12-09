@@ -1,5 +1,5 @@
 // Reads of globalThis are expensive in Porffor (the getter rebuilds the global object on each read);
-// the app tail (wrap.ts) sets these two once. See sproutd/benchmarks/per-request-2026-10-26.
+// the app tail (wrap.ts) sets these two once.
 let __sbCompatNow;
 let __sbEnvNow;
 function __sbCompatDate() {
@@ -3058,7 +3058,7 @@ const __sbClearInterval = globalThis.clearInterval;
 // these express the same spec-mandated checks and are verified under Porffor
 // alpha-10 by examples/kitchen-sink/harness.ts).
 function __sbIsStr(v) {
-  // sproutd #22: not `Object(v) !== v`, which wraps (copies) a string in Porffor: two such
+  // Not `Object(v) !== v`, which wraps (copies) a string in Porffor: two such
   // checks on a 5 MiB part took 20 MiB.
   // oxlint-disable-next-line anti-slop/no-runtime-typeof -- the one check that does not copy its argument
   return typeof v === "string";
@@ -4136,7 +4136,7 @@ const __SB_BYTES_WINDOW = 512;
 // TextEncoder); ArrayBuffer / typed-array input is copied byte for byte.
 function __sbToBytes(input) {
   if (input == null) return "";
-  // sproutd #22: one C pass when the input allows it (see __sbToBytesNative).
+  // One C pass when the input allows it (see __sbToBytesNative).
   const native = __sbToBytesNative(input);
   if (native !== "") return native;
   // Windowed accumulation (#180, #181): plain `s +=` is O(n^2) (Porffor strings have no ropes), but an unconditional array
@@ -4196,7 +4196,7 @@ function __sbBufFrom(latin1) {
 // validated, so a lone Latin-1 "é" passes through unchanged. Porffor gives any string with all chars <= 0xff the
 // same "bytestring" shape, so use this only where the glue knows the string is opaque bytes off the wire.
 function __sbFromUtf8(bytes) {
-  // sproutd #22: one C pass for a string of bytes (see __sbFromUtf8Native).
+  // One C pass for a string of bytes (see __sbFromUtf8Native).
   const native = __sbFromUtf8Native(bytes);
   if (native !== "") return native;
   // Collected and joined once, not `out +=`: that copies the whole string on every append (O(n^2)); on the real
@@ -5911,7 +5911,7 @@ static int sb_os_random(unsigned char* buf, size_t n) {
   return 0;
 }
 
-// sproutd #22: text and bytes converted in one C pass. The JS loops in
+// Text and bytes converted in one C pass. The JS loops in
 // __sbFromUtf8 and __sbToBytes made one string per character, so a 5 MiB R2
 // object read with text() took about 400 MiB of heap before the next collection.
 u32 porf_native_fetch_alloc(u32 bytes, u32 type);
@@ -6097,7 +6097,7 @@ static size_t sb_btoa_units(const unsigned char* s, int wide, size_t len, unsign
 
 `;
 
-// sproutd #22: __sbFromUtf8 for a string of bytes (one byte per unit) or a Uint8Array, in C.
+// __sbFromUtf8 for a string of bytes (one byte per unit) or a Uint8Array, in C.
 // Returns "" when it cannot (not a string, or out of memory), so the caller
 // falls back to the JS loop. All-ASCII byte strings are already their text.
 // oxlint-disable-next-line no-unused-vars -- `bytes` is read inside the RawC block below, not by JS.
@@ -6140,7 +6140,7 @@ function __sbFromUtf8Native(bytes) {
   return out;
 }
 
-// sproutd #22: __sbToBytes for a string, a Uint8Array or an ArrayBuffer, in C.
+// __sbToBytes for a string, a Uint8Array or an ArrayBuffer, in C.
 // Returns "" when it cannot (another type, a length-tracking view, out of
 // memory), so the caller falls back to the JS loop.
 // oxlint-disable-next-line no-unused-vars -- `input` is read inside the RawC block below, not by JS.
@@ -11347,7 +11347,7 @@ function __sbR2StrictObject(meta, bytes, range, include) {
     return lazy ? __sbR2ReadAll(bytes, range) : bytes;
   };
   // The stream is made when first asked for: text() and friends read the bytes directly,
-  // so an object read as text never holds a second copy (sproutd #22).
+  // so an object read as text never holds a second copy.
   let stream = null;
   Object.defineProperty(obj, "body", {
     get: () => {
@@ -16976,7 +16976,7 @@ function __sbIngressStream(request, id) {
       __sbReqBodyOp("c", id, "");
       // A body closed while a read waits on it (a pipe whose destination terminated cancels it mid-read): the server forgets the
       // body, so nothing would ever fire that timer. Before 2026-12-07 it stayed, with its closure, for the worker's life (a
-      // timerfd each in sproutd: the memory survey's streaming-json worker died at its 1,024 descriptors).
+      // timerfd each in sproutd: a streaming-JSON worker died at its 1,024 descriptors).
       if (parked) {
         const pending = parked;
         parked = null;
@@ -17010,7 +17010,7 @@ function __sbIngressStream(request, id) {
   };
   // highWaterMark 0: the stream pulls only when the app reads. With the default (1) it pulled once on its own, and that first poll
   // marked the body as read, so an app that answered without reading it no longer had the body closed by its answer: the worker
-  // kept every such body (2026-12-07 memory survey, conditional-response) until its memory limit failed an allocation.
+  // kept every such body (found 2026-12-07 in an app that answers before reading its body) until its memory limit failed an allocation.
   const stream = new ReadableStream(
     {
       pull(controller) {
