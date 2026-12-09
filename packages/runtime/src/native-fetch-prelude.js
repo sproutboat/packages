@@ -12775,7 +12775,7 @@ function __sbCfImage(cf) {
   return __sbIsObj(cf) && cf.image != null;
 }
 
-// fetch() reaches any public address; the transport refuses private and reserved ones at connect (baronunread/sproutboat#174).
+// fetch() reaches any public address; the transport refuses private and reserved ones at connect (sproutboat/sproutboat#174).
 // Installed by the generated module (wrap.ts), not here: the prelude must not replace fetch just by being evaluated.
 globalThis.__sbInstallFetch = function () {
   __sbIngressStreamingSetup();

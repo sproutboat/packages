@@ -292,7 +292,7 @@
 
 ### Patch Changes
 
-- 6f140b2: Faster allocation-heavy handlers on native-fetch builds: a collection after a request no longer unmaps the heap above its top. It keeps 16 MiB there, as plain Porffor does, and the idle collection still trims it. On othello, regex-scan made about 3,600 page faults per request and spent 17 ms more per request than the same code in the handler. Compiled apps get a new toolchain fingerprint.
+- 6f140b2: Faster allocation-heavy handlers on native-fetch builds: a collection after a request no longer unmaps the heap above its top. It keeps 16 MiB there, as plain Porffor does, and the idle collection still trims it. On a Linux x86-64 host, regex-scan made about 3,600 page faults per request and spent 17 ms more per request than the same code in the handler. Compiled apps get a new toolchain fingerprint.
 
 ## 0.16.0
 
@@ -450,7 +450,7 @@
   - `Event`, `CustomEvent`, `EventTarget`, `AbortSignal` (`abort`, `timeout`, `any`, `throwIfAborted`) and `AbortController` exist.
   - `Object.prototype.toString` names typed arrays (`[object Uint8Array]`, not `[object Object]`).
 - 853f8c9: `console.log` colours values only when stdout is a terminal. Piped or redirected output, like sproutd's per-app logs or a standalone sprout's output collected by a service manager, no longer contains ANSI escape codes such as `\x1b[33m42\x1b[0m`.
-- 262690d: Allocation-heavy handlers are up to 4.5x faster in standalone sprouts (a regex scan went from 140 to 31 ms per request). Full garbage collections under load no longer return free pages to the OS, which made the next allocations fault them back in; the idle collection returns them instead, now also for small sprouts that never reach a full collection. Memory after 3 s idle is unchanged; during traffic a sprout keeps more of its heap (baronunread/sproutboat#287).
+- 262690d: Allocation-heavy handlers are up to 4.5x faster in standalone sprouts (a regex scan went from 140 to 31 ms per request). Full garbage collections under load no longer return free pages to the OS, which made the next allocations fault them back in; the idle collection returns them instead, now also for small sprouts that never reach a full collection. Memory after 3 s idle is unchanged; during traffic a sprout keeps more of its heap (sproutboat/sproutboat#287).
 - ddb0f9d: Response, Request and Blob follow the Fetch spec, and binary bodies reach the client intact:
   
   - A `Uint8Array` or `ArrayBuffer` response body is sent as its bytes. It was sent as text: `new Response(new Uint8Array([104, 105]))` reached the client as `104,105`, and an `ArrayBuffer` as `[object ArrayBuffer]`.
@@ -458,7 +458,7 @@
   - `Request` normalizes its URL and rejects relative or invalid ones, has `redirect` and `bodyUsed`, rejects a body on GET/HEAD, and sets the default content type for string and `URLSearchParams` bodies.
   - A body can be read once: a second `text()`/`json()`/`arrayBuffer()`/`blob()` throws `TypeError`.
   - `Blob` holds bytes, with `size`, `type`, `slice` (negative indices too), and promise-returning `text`/`arrayBuffer`/`bytes`. `File` exists. `FormData` stores a `Blob` value as a `File` named by its filename, and `new Response(formData)` sends multipart/form-data.
-- 50bea68: `Map.groupBy` works (it threw a TypeError), and private class fields (`#x`) no longer show up in `Object.keys`, `Object.entries`, `for...in` or `JSON.stringify`. Porffor stores a private field as an ordinary property named `__#x`; it is now installed non-enumerable, like a method, so `Object.getOwnPropertyNames` still lists the internal name (baronunread/sproutboat#286).
+- 50bea68: `Map.groupBy` works (it threw a TypeError), and private class fields (`#x`) no longer show up in `Object.keys`, `Object.entries`, `for...in` or `JSON.stringify`. Porffor stores a private field as an ordinary property named `__#x`; it is now installed non-enumerable, like a method, so `Object.getOwnPropertyNames` still lists the internal name (sproutboat/sproutboat#286).
 - 6d6ae43: `Headers` is iterable (`new Map(headers)`, `[...headers]`, `Object.fromEntries(headers)`), and `new Headers([["name", "value"]])` reads the pairs instead of producing headers named "0", "1"...
 - 2a4d70d: Builds are about 1.3 s faster, and parallel builds no longer fail with `PrecompiledBuiltins.BuiltinFuncs is not a function`. Every compile re-ran the patch chain on the shared compiler cache, and its builtin precompile rewrote `builtins_precompiled.js` in place, so a concurrent build could import a half-written table. A cache entry patched by the same toolchain version is now used as is.
 - 4c25aa2: The Porffor cache entry is keyed by a fingerprint of the patch chain as well as the toolchain release. A patch edit that ships under the same version now gets a freshly patched compiler, instead of reusing an entry an older chain marked complete. Builds against such an entry failed to link once the runtime began calling `sb_stream_*`. Old entries stay on disk and are no longer used.
@@ -509,7 +509,7 @@
 
 ### Patch Changes
 
-- bf4ac00: Named class expressions work inside handlers again (baronunread/sproutboat#256). Inside a function, Porffor gave a class expression's own name, as seen from its methods, a new function object instead of the class, so `var R = class l { static lex() { return new l() } }` failed with "value is not a constructor". Every handler has run inside a function since #238, and bundlers emit this shape for any class whose static members refer to themselves, so marked and similar packages broke. A parse-time rewrite turns such a class into the equivalent `(() => { const l = class { ... }; return l; })()`, which Porffor handles correctly.
+- bf4ac00: Named class expressions work inside handlers again (sproutboat/sproutboat#256). Inside a function, Porffor gave a class expression's own name, as seen from its methods, a new function object instead of the class, so `var R = class l { static lex() { return new l() } }` failed with "value is not a constructor". Every handler has run inside a function since #238, and bundlers emit this shape for any class whose static members refer to themselves, so marked and similar packages broke. A parse-time rewrite turns such a class into the equivalent `(() => { const l = class { ... }; return l; })()`, which Porffor handles correctly.
   
   The ISO date parser no longer reads one byte past the end of the string. When that byte happened to be `+` or `-`, a timezone offset's sign flipped, so `-00:30` could parse as `+00:30` depending on what sat next in memory.
 
@@ -517,52 +517,52 @@
 
 ### Patch Changes
 
-- 9225026: `join()` and `toString()` work on typed arrays (baronunread/sproutboat#242). Porffor generates typed-array methods from the Array ones by replacing `any[]` with the array's type, which also retyped `join`'s internal helper array. `new Uint8Array([1,2]).join("-")` returned garbage, and a three-element `Uint16Array.join` crashed. The generator now keeps that helper a plain array.
+- 9225026: `join()` and `toString()` work on typed arrays (sproutboat/sproutboat#242). Porffor generates typed-array methods from the Array ones by replacing `any[]` with the array's type, which also retyped `join`'s internal helper array. `new Uint8Array([1,2]).join("-")` returned garbage, and a three-element `Uint16Array.join` crashed. The generator now keeps that helper a plain array.
 
 ## 0.4.23
 
 ### Patch Changes
 
-- a479611: Typed-array writes outside the array are ignored, as the spec requires, instead of overwriting the next allocation in memory (baronunread/sproutboat#241). `a[length] = x`, `a[-1] = x` (which wrote `a[0]`) and `a[1.5] = x` no longer touch any memory. The check uses the same index validation as reads and applies to user code; Porffor's own builtins write within bounds.
+- a479611: Typed-array writes outside the array are ignored, as the spec requires, instead of overwriting the next allocation in memory (sproutboat/sproutboat#241). `a[length] = x`, `a[-1] = x` (which wrote `a[0]`) and `a[1.5] = x` no longer touch any memory. The check uses the same index validation as reads and applies to user code; Porffor's own builtins write within bounds.
 
 ## 0.4.22
 
 ### Patch Changes
 
-- 184fa15: Two more spec fixes for uuid (baronunread/sproutboat#238):
+- 184fa15: Two more spec fixes for uuid (sproutboat/sproutboat#238):
   - **Unary `~`** now applies ToInt32 (wrapping modulo 2^32) instead of a saturating conversion. `~x` for `x >= 2^31`, the `~~x` truncation idiom and `~Infinity` were all wrong, which broke uuid's SHA-1.
   - **Typed-array reads** with an index outside the array, or a negative or fractional index, return `undefined` instead of reading neighbouring memory. uuid's v5 UUIDs used to change from run to run because its SHA-1 reads past its buffer. The check applies to user code; Porffor's own precompiled builtins keep their reads.
-- d03abed: `TypedArray.prototype.set(source)` without an offset copies to index 0 (part of baronunread/sproutboat#238). Porffor computed the offset as `Math.trunc(undefined)`, which is NaN, so a same-type copy wrote nothing where it should and went to the wrong place in memory instead. This dropped HMAC keys in @noble/hashes and killed the process after the first request. The offset now goes through `ToIntegerOrInfinity` as the spec says. @noble/hashes' SHA-256 and HMAC match Node and keep serving.
+- d03abed: `TypedArray.prototype.set(source)` without an offset copies to index 0 (part of sproutboat/sproutboat#238). Porffor computed the offset as `Math.trunc(undefined)`, which is NaN, so a same-type copy wrote nothing where it should and went to the wrong place in memory instead. This dropped HMAC keys in @noble/hashes and killed the process after the first request. The offset now goes through `ToIntegerOrInfinity` as the spec says. @noble/hashes' SHA-256 and HMAC match Node and keep serving.
 
 ## 0.4.21
 
 ### Patch Changes
 
-- 1b80c4b: Integer typed-array stores wrap modulo 2^n as the spec requires, instead of saturating (part of baronunread/sproutboat#238). Porffor converted the stored value with a saturating float-to-int conversion, so `uint32[i] = x | 0` stored 0 for any negative `x`, `int32[i] = 4e9` stored 2147483647, and `fill`/`set`/`from` had the same bug. This broke pure-JS hashing such as @noble/hashes' SHA-256, which now matches Node.
+- 1b80c4b: Integer typed-array stores wrap modulo 2^n as the spec requires, instead of saturating (part of sproutboat/sproutboat#238). Porffor converted the stored value with a saturating float-to-int conversion, so `uint32[i] = x | 0` stored 0 for any negative `x`, `int32[i] = 4e9` stored 2147483647, and `fill`/`set`/`from` had the same bug. This broke pure-JS hashing such as @noble/hashes' SHA-256, which now matches Node.
 
 ## 0.4.20
 
 ### Patch Changes
 
-- 0cdd803: `String.prototype.replaceAll` is linear instead of quadratic (baronunread/sproutboat#237). Porffor grew the result with one full-copy `strcat` per match; a patch to `compiler/builtins/string.ts` collects the pieces and joins them once. Replacing in a 2.1 MB string went from about 42 s to 71 ms (Node: 36 ms), with identical output.
+- 0cdd803: `String.prototype.replaceAll` is linear instead of quadratic (sproutboat/sproutboat#237). Porffor grew the result with one full-copy `strcat` per match; a patch to `compiler/builtins/string.ts` collects the pieces and joins them once. Replacing in a 2.1 MB string went from about 42 s to 71 ms (Node: 36 ms), with identical output.
 
 ## 0.4.19
 
 ### Patch Changes
 
-- 872198d: Standalone binaries accept HTTP/1.0 requests instead of answering 505 (baronunread/sproutboat#236), so they work behind nginx's default `proxy_http_version 1.0`. uWebSockets only parsed `HTTP/1.1` request lines. A helper now edits its `HttpParser.h` before each native-fetch compile to accept `HTTP/1.0` and mark the request as ancient, which makes uWebSockets close the connection after the response, as HTTP/1.0 expects.
+- 872198d: Standalone binaries accept HTTP/1.0 requests instead of answering 505 (sproutboat/sproutboat#236), so they work behind nginx's default `proxy_http_version 1.0`. uWebSockets only parsed `HTTP/1.1` request lines. A helper now edits its `HttpParser.h` before each native-fetch compile to accept `HTTP/1.0` and mark the request as ancient, which makes uWebSockets close the connection after the response, as HTTP/1.0 expects.
 
 ## 0.4.18
 
 ### Patch Changes
 
-- e0d0e17: Compile every unit with `-ffp-contract=off` (baronunread/sproutboat#235). On arm64, clang fused `a * b + c` into a single FMA that rounds once, where JavaScript rounds after the multiply and again after the add, so native sprouts could compute different doubles from V8 for the same code. A seeded LCG diverged at step 23.
+- e0d0e17: Compile every unit with `-ffp-contract=off` (sproutboat/sproutboat#235). On arm64, clang fused `a * b + c` into a single FMA that rounds once, where JavaScript rounds after the multiply and again after the add, so native sprouts could compute different doubles from V8 for the same code. A seeded LCG diverged at step 23.
 
 ## 0.4.17
 
 ### Patch Changes
 
-- 2cda218: Fix async handlers failing permanently with `TypeError: Cannot get property of null` after a few requests (baronunread/sproutboat#168). Porffor represents `null` as an object-typed value with pointer 0, so a promise resolving to `null` went through the `then` probe and looked `then` up at memory offset 0. Once `Date.prototype.toISOString` had written there, the probe matched, read `null.then` and rejected, and every later async function returning `null` failed the same way. A patch to `compiler/builtins/promise.ts` keeps `null` out of the probe.
+- 2cda218: Fix async handlers failing permanently with `TypeError: Cannot get property of null` after a few requests (sproutboat/sproutboat#168). Porffor represents `null` as an object-typed value with pointer 0, so a promise resolving to `null` went through the `then` probe and looked `then` up at memory offset 0. Once `Date.prototype.toISOString` had written there, the probe matched, read `null.then` and rejected, and every later async function returning `null` failed the same way. A patch to `compiler/builtins/promise.ts` keeps `null` out of the probe.
 
 ## 0.4.16
 
@@ -574,7 +574,7 @@
 
 ### Patch Changes
 
-- c9f84ac: Raise Porffor's per-coroutine fiber stack from 256 KiB to 8 MiB. A large async handler compiled at -O0 (`sproutboat dev`) overflowed it within a few nested awaits and died with SIGBUS on its first request (baronunread/sproutboat#178). Only touched pages cost memory.
+- c9f84ac: Raise Porffor's per-coroutine fiber stack from 256 KiB to 8 MiB. A large async handler compiled at -O0 (`sproutboat dev`) overflowed it within a few nested awaits and died with SIGBUS on its first request (sproutboat/sproutboat#178). Only touched pages cost memory.
 
 ## 0.4.14
 
@@ -672,7 +672,7 @@
 
 ### Patch Changes
 
-- 969add9: Fix (baronunread/sproutboat#168): a `fetch` handler that resolves a promise
+- 969add9: Fix (sproutboat/sproutboat#168): a `fetch` handler that resolves a promise
   with a plain object — the common shape for a JSON response — could wedge a
   standalone/native-fetch build at 100% CPU after a handful of requests, with no
   error and no log line. Root cause: `__Porffor_promise_resolve`'s duck-typing
@@ -685,7 +685,7 @@
   prototype and stop once the "next" pointer stops advancing, reading a
   fixed-point chain as "no `.then` found" instead of spinning. Not specific to
   `Date.prototype.toISOString()` — an earlier note wrongly correlated the bug
-  with that one call; see `https://github.com/baronunread/sproutboat/tree/main/patches/upstream`.
+  with that one call; see `https://github.com/sproutboat/sproutboat/tree/main/patches/upstream`.
 
 ## 0.4.0
 
@@ -699,7 +699,7 @@
 
 ### Patch Changes
 
-- 806c21e: Fix (baronunread/sproutboat#176): #172's bytestring UTF-8 encoding fix broke
+- 806c21e: Fix (sproutboat/sproutboat#176): #172's bytestring UTF-8 encoding fix broke
   the assets binding, which reads a file's bytes off disk into a `bytestring`
   specifically so they pass through the wire untouched — a `bytestring`
   carrying real text a handler built and one carrying opaque file bytes are the
@@ -731,7 +731,7 @@
 
 ### Patch Changes
 
-- afd054c: Fix (baronunread/sproutboat#172): a standalone/native-fetch response body,
+- afd054c: Fix (sproutboat/sproutboat#172): a standalone/native-fetch response body,
   header name, or header value whose code points all fit one byte (any Latin-1-
   range string — most non-astral JS strings) reached the wire as raw Latin-1
   bytes instead of UTF-8, corrupting any non-ASCII text regardless of the

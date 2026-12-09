@@ -103,7 +103,7 @@ export interface ScanSummary {
 
 /**
  * The smallest program source (the generated file, bytes) that gets the RAM hint. Below it the hint costs 1.0 to 1.7 s of Porffor time for
- * 75 to 170 MiB that a 2 GiB Machine does not need (hello, 311 KB, and risulta, 791 KB); above it (Alchemy, 2.1 MB) memory is what is short.
+ * 75 to 170 MiB that a 2 GiB Machine does not need (hello, 311 KB, and a real app, 791 KB); above it (Alchemy, 2.1 MB) memory is what is short.
  */
 export const COMPILE_RAM_HINT_MIN_BYTES = 1_500_000;
 

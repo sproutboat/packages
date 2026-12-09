@@ -533,7 +533,7 @@ export function wrapNativeFetchHandler(
       ? `__sbStartLocalTriggers(__sbHandlers, ${JSON.stringify(bindings)});\n`
       : "";
 
-  // baronunread/sproutboat#238: the handler runs in its own function scope. Spliced at the prelude's top level, a
+  // sproutboat/sproutboat#238: the handler runs in its own function scope. Spliced at the prelude's top level, a
   // bundle's own `const URL = ...` (uuid exports one) replaced the URL class module-wide and the binary died at
   // startup; Porffor resolves top-level names module-wide, so a block is not enough. Static imports stay outside.
   const importPattern = /^import\s(?:[\s\S]*?\sfrom\s*)?["'][^"'\n]+["'];?[ \t]*$/gm;

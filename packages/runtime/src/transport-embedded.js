@@ -59,7 +59,7 @@ extern int sqlite3_db_release_memory(sqlite3*);
 extern long long sqlite3_soft_heap_limit64(long long);
 extern long long sqlite3_memory_used(void);
 
-// baronunread/sproutboat#176 — defined in render.js, alongside
+// sproutboat/sproutboat#176 — defined in render.js, alongside
 // porf_native_fetch_read_value (which every inline-C block below already
 // calls with no forward declaration of its own — that one gets one from
 // Porffor's own generated prototypes, this one doesn't, since it's a local
@@ -2691,7 +2691,7 @@ static long long sb_baseline_deadline_ms, sb_baseline_cpu_soft_ms, sb_baseline_m
 static int sb_baseline_skipped, sb_baseline_fresh, sb_baseline_deferred;
 static long long sb_baseline_spent_ms;  // CPU the request had spent when the pass began (0 with no request anchor)
 static long long sb_baseline_hard_ms;   // the pass's hard stop, in CPU ms from the request's start
-// CPU one MiB of a base image costs, in microseconds. Measured on romeo (host SQLite, S12_MEASURE in native-storage-s12.ts, 8 to 256 MiB, page
+// CPU one MiB of a base image costs, in microseconds. Measured on a Linux x86-64 host (host SQLite, S12_MEASURE in native-storage-s12.ts, 8 to 256 MiB, page
 // sizes 512 to 65536, warm and cold cache): 4.1 to 5.3 ms per MiB. Rounded up by half. The pass never starts a file that would not fit its CPU limit.
 #define SB_BASELINE_US_PER_MIB 8000
 // An app with a cpu-ms below this does not get the pass at all (F2).
@@ -2984,7 +2984,7 @@ static void sb_putjson(sb_buf* b, const char* s, size_t n) {
   }
   sb_put(b, "\"", 1);
 }
-// baronunread/sproutboat#189 -- sb_putjson for bytes that are UTF-8 text
+// sproutboat/sproutboat#189 -- sb_putjson for bytes that are UTF-8 text
 // (SQLite TEXT, its error messages). The reply reaches JS as a bytestring, one
 // char per byte, so a raw multi-byte sequence came back as Latin-1 mojibake
 // ("café" as "cafÃ©"). Escaping every code point >= 0x80 as \uXXXX keeps the
@@ -3168,7 +3168,7 @@ static int sb_bind_params(sqlite3_stmt* st, const char* json) {
 
 // --- R2 bodies, without the JSON detour or the SQLite detour ----------------
 // An object's bytes never enter a JSON frame (they arrive as their own string
-// parameter) and never enter SQLite either (baronunread/sproutboat#56): they
+// parameter) and never enter SQLite either (sproutboat/sproutboat#56): they
 // go straight to their own file under "<data-dir>/r2-blobs/", named by a hash
 // of bucket+key so unicode keys and directory traversal are both non-issues.
 // Doubling every object through SQLite's own page cache on top of the buffer
@@ -4347,7 +4347,7 @@ static size_t sb_fetch_max(void) {
 }
 
 // EGRESS:BEGIN
-// baronunread/sproutboat#174: fetch() never connects to a private or reserved
+// sproutboat/sproutboat#174: fetch() never connects to a private or reserved
 // address. The resolved address is checked, never the hostname, so DNS
 // rebinding has nothing to race. Same table, algorithm and message as
 // @sproutboat/runtime's src/egress.ts; egress.test.ts compiles this block and
@@ -5971,7 +5971,7 @@ function __sbR2PutRaw(path, bucket, key, body, httpJson, customJson) {
     char* __custom = (char*)malloc(__cl + 1); memcpy(__custom, __c, __cl); __custom[__cl] = 0;
     if (__co) free(__co);
 
-    // baronunread/sproutboat#184 -- read raw, not through porf_native_fetch_
+    // sproutboat/sproutboat#184 -- read raw, not through porf_native_fetch_
     // read_value's bytestring branch, which always UTF-8-encodes (correct for
     // genuine text, wrong for opaque bytes -- request.body off a raw HTTP
     // upload is exactly that). R2 is object storage: put()/get() need to be
