@@ -1,0 +1,63 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: sproutboat <noreply@sproutboat.com>
+Date: Sun, 13 Dec 2026 05:36:12 +0100
+Subject: [PATCH] codegen: a name index for the builtin shadow lookup (P22)
+
+`builtinShadow` answers "did the program define a function with this builtin prototype method's name?"
+with `funcs.find(x => x.name === name && !x.internal)`, a scan over every function, and `emitProp` calls it
+for each builtin property it emits (`funcValue` -> `funcRefPtr`). With a 1.3 MB shared prelude that is the
+top self-time function of a compile: 315 ms of the 3.1 s main-thread CPU on hello (10%), 338 ms on a big
+app (profile study 2026-12-13).
+
+`generateFunc` now records each function in a Map by name the first time that name is seen, next to its
+`funcs.push`; `builtinShadow` reads the Map. `find` returns the first non-internal function of that name in
+push order, and the Map keeps the first one pushed. Only `generateFunc` pushes a non-internal function (the
+other push, `irBuiltin`, is internal), a function's name is never reassigned after the push, and `funcs` is
+only appended to, so the lookup answers the same function as before. The Map is reset with `funcs`.
+
+It is a speed change to upstream code and gives no wrong output, so nothing is filed upstream. Output is unchanged: the generated C and metadata are byte-identical with and without the patch.
+
+Class: upstream
+Pass: patchBuiltinShadowIndex (P22)
+Upstream: not filed
+---
+ compiler/codegen.js | 7 ++++---
+ 1 file changed, 4 insertions(+), 3 deletions(-)
+
+diff --git a/compiler/codegen.js b/compiler/codegen.js
+index 7780bc87467cb28f1eedf5968205aa8d3bbcb4fb..97d9a9b9dad4e624b9192ff29442b9352e2cd921 100644
+--- a/compiler/codegen.js
++++ b/compiler/codegen.js
+@@ -6398,7 +6398,7 @@ const resolveNamedFunction = (scope, name) => {
+ };
+ 
+ // a user top-level function of the same name replaces the builtin prototype method (eg from the Intl polyfill)
+-const builtinShadow = name => name.includes('_prototype_') && funcIndex[name] != null ? funcs.find(x => x.name === name && !x.internal) : null;
++const builtinShadow = name => name.includes('_prototype_') && funcIndex[name] != null ? userFuncsByName.get(name) ?? null : null;
+ 
+ const builtinFuncByName = name => {
+   const normal = funcByName(name);
+@@ -6628,6 +6628,7 @@ const generateFunc = (scope, decl, forceNoExpr = false) => {
+   if (func.topLevel && !decl._module) topLevelFunc = func;
+   funcs.push(func);
+   funcsByIndex[func.index] = func;
++  if (!userFuncsByName.has(name)) userFuncsByName.set(name, func);
+ 
+   if (typedInput && decl.returnType) {
+     // unwrap Promise<T> for async functions
+@@ -6884,13 +6885,13 @@ const inferDirectCallParamTypes = root => {
+   }
+ };
+ 
+-let globals, funcs, funcsByIndex, funcIndex, funcNameCollisions, currentFuncIndex, depth, data, dataUnits, dataKeys, dataCache, modular, rawHead, linkLibs, builtinGlobalInits, includedBuiltinGlobalInits, usedTypes, globalInfer, builtinFuncs, builtinVars, builtinPrototypeFuncs, builtinStaticFuncs, builtinPrototypeGetters, builtinPrototypeObjectGetters, topLevelFunc;
++let globals, funcs, funcsByIndex, userFuncsByName, funcIndex, funcNameCollisions, currentFuncIndex, depth, data, dataUnits, dataKeys, dataCache, modular, rawHead, linkLibs, builtinGlobalInits, includedBuiltinGlobalInits, usedTypes, globalInfer, builtinFuncs, builtinVars, builtinPrototypeFuncs, builtinStaticFuncs, builtinPrototypeGetters, builtinPrototypeObjectGetters, topLevelFunc;
+ 
+ export default (program, opts = {}) => {
+   const entryName = opts.entryName ?? '#main';
+   globals = Object.create(null);
+   globals['#ind'] = 0;
+-  funcs = []; funcsByIndex = [];
++  funcs = []; funcsByIndex = []; userFuncsByName = new Map();
+   funcIndex = Object.create(null);
+   funcNameCollisions = Object.create(null);
+   depth = [];
