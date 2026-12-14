@@ -1,5 +1,12 @@
 # @sproutboat/runtime
 
+## 0.52.1
+
+### Patch Changes
+
+- ccadb53: Queue delivery in the embedded transport (sproutd, Sproutboat Cloud) calls `queue()` on an instance when the default export is a class. A `WorkerEntrypoint` keeps its handlers on the prototype, so the delivery threw `TypeError` (`Uncaught (in queue) TypeError`, no message, nothing recorded) for every batch. The broker and cron paths already did this, and an object export is unchanged.
+- a02f76e: Comments, notes and changelog links name no person, test machine or private repository: issue links point at `sproutboat/sproutboat`, a measured-on host is described by its OS and CPU. No code changes: every touched source file transpiles to byte-identical output.
+
 ## 0.52.0
 
 ### Minor Changes
