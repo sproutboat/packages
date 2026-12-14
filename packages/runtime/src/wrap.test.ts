@@ -153,6 +153,63 @@ test("a bundle with no renamed export compiles to the text it always did", () =>
   expect(out).toBe("class Counter{}\nconst __sbHandlers = x;");
 });
 
+test("the issue example with export default { in a string still rewrites the trailing export block", () => {
+  const source = [
+    'const msg = "write export default { fetch } in your entry";',
+    "const h = { fetch() { return new Response(msg); } };",
+    "export { h as default };",
+  ].join("\n");
+  const out = neutraliseExports(source)!;
+  expect(out).toContain("const __sbHandlers = h;");
+  expect(out).not.toContain("export { h as default }");
+  expect(() => new Function(out)).not.toThrow();
+  const wrapped = wrapNativeFetchHandler(source, "// prelude\n");
+  expect(wrapped).toContain("const __sbHandlers = h;");
+  expect(wrapped).not.toContain("export { h as default }");
+});
+
+test("export default { in strings of each form does not hide the trailing export block", () => {
+  const declarations = [
+    'const msg = "write export default { fetch } in your entry";',
+    "const msg = 'write export default { fetch } in your entry';",
+    "const msg = `write\n  export default { fetch } in your entry`;",
+  ];
+  for (const decl of declarations) {
+    const source = `${decl}\nconst h = { fetch() { return new Response(msg); } };\nexport { h as default };`;
+    const out = neutraliseExports(source)!;
+    expect(out.startsWith(decl), decl).toBe(true);
+    expect(out).toContain("const __sbHandlers = h;");
+    expect(() => new Function(out)).not.toThrow();
+  }
+});
+
+test("export default { in line and block comments does not hide the trailing export block", () => {
+  const comments = [
+    "// write export default { fetch } in your entry",
+    "/*\nexport default { fetch } in your entry\n*/",
+  ];
+  for (const comment of comments) {
+    const source = `${comment}\nconst h = { fetch() { return new Response("ok"); } };\nexport { h as default };`;
+    const out = neutraliseExports(source)!;
+    expect(out.startsWith(comment), comment).toBe(true);
+    expect(out).toContain("const __sbHandlers = h;");
+    expect(() => new Function(out)).not.toThrow();
+  }
+});
+
+test("a real export default { fetch } is still rewritten as before", () => {
+  const source = [
+    "export function helper() { return 1; }",
+    "export default { fetch() { return new Response(String(helper())); } };",
+  ].join("\n");
+  expect(neutraliseExports(source)).toBe(
+    [
+      "function helper() { return 1; }",
+      "const __sbHandlers = { fetch() { return new Response(String(helper())); } };",
+    ].join("\n"),
+  );
+});
+
 // Doc 081. Messages below were read from workerd 2026-12-01 (wrangler mode, one module `index.js`, nodejs_compat on).
 type FakeGlobals = {
   env?: object;
