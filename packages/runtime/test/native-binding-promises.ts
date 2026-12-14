@@ -7,9 +7,9 @@ import { compileNative } from "./native-compile";
 import { EMPTY_BINDINGS, preludePath, TRANSPORT_MARKER, transportPath, wrapNativeFetchHandler } from "../src/wrap";
 
 // workerd returns promises from every Cache API method and from env.<RATE_LIMIT>.limit(). A handler that awaits them
-// reads the same either way, so both compatibility dates are compiled here: 2026-12-15 and later promise, earlier
+// reads the same either way, so both compatibility dates are compiled here: 2099-01-01 and later promise, earlier
 // the plain value, which is what an app pinned before that date still sees.
-const DATES = ["2026-12-15", "2026-12-14"];
+const DATES = ["2099-01-01", "2098-12-31"];
 
 const handler = `export default {
   async fetch(request, env) {
@@ -124,7 +124,7 @@ try {
   }
 
   for (const date of DATES) {
-    const promised = date === "2026-12-15";
+    const promised = date === "2099-01-01";
     const { ratelimit, cache } = results[date]!;
     assert.deepEqual(
       ratelimit,
@@ -137,7 +137,7 @@ try {
       `${date}: the Cache API ${promised ? "promises" : "returns"} match, put, delete and open`,
     );
   }
-  console.log("Cache and rate limit answers are promises from 2026-12-15 and the plain values before it");
+  console.log("Cache and rate limit answers are promises from 2099-01-01 and the plain values before it");
 } finally {
   for (const p of procs) p.kill(9);
   rmSync(work, { recursive: true, force: true });

@@ -3399,9 +3399,9 @@ if (Response.redirect == null) {
 }
 
 // #59: caches.default / caches.open(name) over the broker's cache.* ops (key on method+URL, no Vary yet).
-// A promise from 2026-12-15, as in workerd; the plain value before it (#168 is why there is no `async function`).
+// A promise from 2099-01-01, as in workerd; the plain value before it (#168 is why there is no `async function`).
 function __sbMaybePromise(value) {
-  return __sbCompatDate() >= "2026-12-15" ? Promise.resolve(value) : value;
+  return __sbCompatDate() >= "2099-01-01" ? Promise.resolve(value) : value;
 }
 if (globalThis.caches == null) {
   function __sbCacheKey(request) {
@@ -12246,7 +12246,7 @@ globalThis.__sbInstallBindings = function (target, bindings) {
 
   // #69: env.<NAME>.limit({ key }) -> { success, resetAt }, a fixed window of `limit` calls per `period` seconds. Both
   // travel in the message so the op stays stateless; `resetAt` is epoch ms, for Retry-After. A promise from
-  // 2026-12-15 like Cloudflare's, the plain object before it.
+  // 2099-01-01 like Cloudflare's, the plain object before it.
   for (let i = 0; i < (bindings.ratelimiters || []).length; i++) {
     const rl = bindings.ratelimiters[i];
     target[rl.binding] = {
