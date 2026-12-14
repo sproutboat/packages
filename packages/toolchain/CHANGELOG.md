@@ -179,7 +179,7 @@
   
   uSockets binds through `bsd_create_listen_socket`, which the CLI's standalone build now patches to ask the binary for an inherited socket first (a weak reference, so an unpatched uSockets just never asks). The change is in the native shim only, never `render.js`, so sproutd is untouched, and it does nothing in a binary without the embedded transport, so the broker's sprouts behave as before. Nothing an app can see changes, so there is no new compatibility date.
   
-  `SB_MUSL_TARGET` (for example `aarch64-linux-musl`) and `SB_UWS_VARIANT` let the CLI build a musl binary for another architecture and keep a separate uWebSockets tree for it; both are inert when unset. `packages/runtime/test/standalone-restart-stress.py` is the load test: it replaces a binary N times under load and counts failed requests.
+  `SB_MUSL_TARGET` (for example `aarch64-linux-musl`) and `SB_UWS_VARIANT` let the CLI build a musl binary for another architecture and keep a separate uWebSockets tree for it; both are inert when unset. `bun packages/runtime/test/standalone-restart-stress.ts` is the load test: it replaces a binary N times under load and counts failed requests.
 
 ## 0.21.3
 
