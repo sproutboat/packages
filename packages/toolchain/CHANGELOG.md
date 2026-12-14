@@ -1,5 +1,12 @@
 # @sproutboat/toolchain
 
+## 0.32.1
+
+### Patch Changes
+
+- d029ac4: Porffor patch 0035 (P22): the compiler looks up a user function that shadows a builtin prototype method through a name index instead of scanning every function. `builtinShadow` ran `funcs.find(...)` for each builtin property the emitter wrote, the top self-time function of a compile (about 10% of the compiler's own CPU on a small app). The generated C and metadata are byte-identical to before; the Porffor stage of a hello app takes about 0.26 s less and a Hono app about 0.37 s less on a one-core-class host.
+- a02f76e: Comments, notes and changelog links name no person, test machine or private repository: issue links point at `sproutboat/sproutboat`, a measured-on host is described by its OS and CPU. No code changes: every touched source file transpiles to byte-identical output.
+
 ## 0.32.0
 
 ### Minor Changes
