@@ -2,21 +2,7 @@ name: ci
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
-    # The changesets bot's "Version Packages" PR only deletes .changeset/*.md and
-    # bumps versions and CHANGELOGs. GitHub opens it as github-actions[bot], so
-    # every ci run it triggers waits for a maintainer's approval
-    # (action_required), and the one still waiting when the PR is merged is
-    # closed as a failure with no jobs, which GitHub reports as "workflow file
-    # issue". That PR changes no code: main already passed every job below in
-    # the PRs that were merged into it, and release.yml reran typecheck, lint
-    # and the unit and native tests on it before opening the PR. So ci skips a
-    # PR that touches only these files.
-    # A human PR that changes nothing else is skipped too: run ci by touching
-    # any other file, or with workflow_dispatch.
-    paths-ignore:
-      - ".changeset/*.md"
-      - "packages/*/CHANGELOG.md"
-      - "packages/*/package.json"
+  # release.yml starts ci on the "Version Packages" branch this way: a pull request opened with GITHUB_TOKEN starts no workflow.
   workflow_dispatch:
 
 permissions:
@@ -27,9 +13,31 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Is this a version bump and nothing else? A "Version Packages" pull request (`changeset version`) only deletes .changeset/*.md, writes
+  # the packages' CHANGELOG.md and moves `version` in package.json (and a range on a sibling package to that package's new version). It
+  # changes no code, so `native`, `native (macOS arm64)` and `downstream`, the slow jobs, are skipped; `check` and `porffor patch series`
+  # (a few minutes together) still run. A job skipped by its own `if` counts as passing for a required check, and a workflow-level
+  # `paths-ignore` leaves the required checks pending forever, which is why the pull request could only be merged with an admin bypass.
+  # The rules are in scripts/ci-classify.ts, with a test per case: a range on any other package, a changed script or file list, a resolved
+  # package in bun.lock and any change under .github/ (a workflow can break exactly these jobs) are code, and so is an empty diff. If this
+  # job fails, every job runs. A manual run (release.yml's) compares the branch with its merge base with main.
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      light: ${{ steps.filter.outputs.light }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - id: filter
+        run: bun scripts/ci-classify.ts
+
   check:
-    # Same skip as paths-ignore above, for a release PR that ever touches more.
-    if: (github.event_name != 'pull_request' || github.event.pull_request.draft == false) && github.head_ref != 'changeset-release/main'
+    if: (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -44,6 +52,8 @@ jobs:
       - run: bun run typecheck
       - run: bun run lint
       - run: bun run test
+      - name: The change classifier
+        run: bun test scripts/ci-classify.test.ts
 
   # The Porffor patch series is the source of the patched tarball the toolchain ships. Re-run apply (git am
   # --3way onto the pinned upstream commit, then the precompile), export and vendor, and compare with what is
@@ -53,7 +63,7 @@ jobs:
   # (fetched by sha, depth 1).
   porffor-series:
     name: porffor patch series
-    if: (github.event_name != 'pull_request' || github.event.pull_request.draft == false) && github.head_ref != 'changeset-release/main'
+    if: (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -69,7 +79,8 @@ jobs:
 
   native:
     name: native (alpha-26)
-    if: (github.event_name != 'pull_request' || github.event.pull_request.draft == false) && github.head_ref != 'changeset-release/main'
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.light != 'true') && (github.event_name != 'pull_request' || github.event.pull_request.draft == false) }}
     runs-on: ubuntu-latest
     # Standalone builds use Porffor alpha 26 (the toolchain supports one alpha at a time).
     env:
@@ -106,7 +117,8 @@ jobs:
   # LTO and has no arm64, so the two checks that cover it run here on the real platform.
   native-macos:
     name: native (macOS arm64, alpha-26)
-    if: (github.event_name != 'pull_request' || github.event.pull_request.draft == false) && github.head_ref != 'changeset-release/main'
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.light != 'true') && (github.event_name != 'pull_request' || github.event.pull_request.draft == false) }}
     runs-on: macos-latest
     env:
       SPROUTBOAT_PORFFOR_CHANNEL: alpha-26
@@ -134,7 +146,8 @@ jobs:
   # caught the last three regressions only after they were published.
   downstream:
     name: downstream (sproutboat-cli kitchen-sink)
-    if: (github.event_name != 'pull_request' || github.event.pull_request.draft == false) && github.head_ref != 'changeset-release/main'
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.light != 'true') && (github.event_name != 'pull_request' || github.event.pull_request.draft == false) }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
