@@ -1,5 +1,11 @@
 # @sproutboat/emit
 
+## 0.1.4
+
+### Patch Changes
+
+- throwaway test of the light-change path, never merged
+
 ## 0.1.3
 
 ### Patch Changes
