@@ -210,6 +210,79 @@ test("a real export default { fetch } is still rewritten as before", () => {
   );
 });
 
+test("export declarations inside a template literal keep their text and the handler is still found", () => {
+  const source = [
+    "const doc = `",
+    "  export function hello() {}",
+    "  `;",
+    "export default { fetch() { return new Response(doc) } }",
+  ].join("\n");
+  const out = neutraliseExports(source)!;
+  expect(out).toBe(
+    [
+      "const doc = `",
+      "  export function hello() {}",
+      "  `;",
+      "const __sbHandlers = { fetch() { return new Response(doc) } }",
+    ].join("\n"),
+  );
+  const wrapped = wrapNativeFetchHandler(source, "// prelude\n");
+  expect(wrapped).toContain("const doc = `\n  export function hello() {}\n  `;");
+  expect(wrapped).toContain("const __sbHandlers = { fetch() { return new Response(doc) } }");
+});
+
+test("export declarations inside a block comment keep their text and the handler is still found", () => {
+  const comment = "/*\nexport function hello() {}\nexport const x = 1;\n*/";
+  const source = `${comment}\nexport default { fetch() { return new Response("ok") } }`;
+  const out = neutraliseExports(source)!;
+  expect(out).toBe(`${comment}\nconst __sbHandlers = { fetch() { return new Response("ok") } }`);
+  const wrapped = wrapNativeFetchHandler(source, "// prelude\n");
+  expect(wrapped).toContain(comment);
+});
+
+test("export default class inside a template literal or block comment is not treated as the handler", () => {
+  for (const text of [
+    "const doc = `\nexport default class Fake {}\n`;",
+    '/*\nexport default class Fake {}\n*/\nconst doc = "ok";',
+  ]) {
+    const source = `${text}\nconst h = { fetch() { return new Response(doc); } };\nexport { h as default };`;
+    const out = neutraliseExports(source)!;
+    expect(out.startsWith(text), text).toBe(true);
+    expect(out).toContain("const __sbHandlers = h;");
+    expect(out).not.toContain("const __sbHandlers = class");
+  }
+});
+
+test("real export declarations are still rewritten as before", () => {
+  const objectSource = [
+    "export async function a() {}",
+    "export function b() {}",
+    "export class C {}",
+    "export const d = 1;",
+    "export let e = 2;",
+    "export var f = 3;",
+    "export default { fetch() { return new Response() } };",
+  ].join("\n");
+  expect(neutraliseExports(objectSource)).toBe(
+    [
+      "async function a() {}",
+      "function b() {}",
+      "class C {}",
+      "const d = 1;",
+      "let e = 2;",
+      "var f = 3;",
+      "const __sbHandlers = { fetch() { return new Response() } };",
+    ].join("\n"),
+  );
+  const classSource = [
+    "export class Counter {}",
+    "export default class App extends WorkerEntrypoint { fetch() {} }",
+  ].join("\n");
+  expect(neutraliseExports(classSource)).toBe(
+    ["class Counter {}", "const __sbHandlers = class App extends WorkerEntrypoint { fetch() {} }"].join("\n"),
+  );
+});
+
 // Doc 081. Messages below were read from workerd 2026-12-01 (wrangler mode, one module `index.js`, nodejs_compat on).
 type FakeGlobals = {
   env?: object;
