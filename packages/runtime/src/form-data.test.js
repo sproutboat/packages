@@ -9,7 +9,6 @@ const start = src.indexOf("function __sbParseUrlencodedFormData(");
 const end = src.indexOf('if (!("formData" in Request.prototype))');
 if (start === -1 || end === -1 || end < start) throw new Error("FormData parsing block not found in prelude");
 
-// oxlint-disable-next-line no-function-constructor -- lifting a pure block out of the text-only prelude for test
 const load = new Function(
   `const __sbIsFn = (v) => typeof v === "function";\n${src.slice(start, end)}\n   return { __sbParseUrlencodedFormData, __sbParseMultipartFormData, __sbFormDataFromBody, __sbFormDataOf };`,
 );

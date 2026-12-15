@@ -43,7 +43,6 @@ function boot(compat = "2026-11-18") {
   const environment = { SB_DATA_DIR: dir };
   globalThis.__sbCompat = compat;
   globalThis.env = { SEEN: [] };
-  // oxlint-disable-next-line no-function-constructor -- the prelude and transport are spliced in as text in production too
   const load = new Function(
     "Porffor",
     "__sbSqlRaw",

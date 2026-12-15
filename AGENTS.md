@@ -42,3 +42,20 @@
   A `Porffor.c` block is a JavaScript template literal: never put a backtick or `${` inside the C code (comments included). A backtick ends the block and `${` starts a JS interpolation, so the C the compiler receives is not what you wrote.
 
 The other enabled rules (`no-object-parameters`, `no-unknown-parameters`, `no-unknown-returns`, `no-chained-type-assertions`, `no-widen-then-assert`, ...) are listed in `oxlint.config.ts`; each rule file starts with what it forbids.
+
+## Tooling
+
+Pinned once here, so a bump is one decision (sproutboat/cloud#327). cli, cloud, packages and ikada use the same oxlint and
+`@oxlint/plugins`. They are exact versions in `package.json`, and CI installs from the lockfile.
+
+| Tool | Pin |
+| --- | --- |
+| oxlint, `@oxlint/plugins` | 1.97.0 |
+| TypeScript | 7.0.2 |
+| lefthook | 2.1.14 (pre-commit: oxfmt on staged files, then whole-tree `oxlint`) |
+| oxfmt | 0.70.0 |
+
+`oxlint.config.ts` runs oxlint's default rules (the correctness category) as errors, with unused disable directives
+reported. No preset, no off-list, no baseline. A genuine false positive gets an inline
+`oxlint-disable-next-line <rule> -- <reason>`. The anti-slop rules (`tools/oxlint/anti-slop`, see its `PROVENANCE.md`) are
+all on at error. Type-aware rules (`oxlint-tsgolint`) come later, one rule at a time once the tree is at zero for it.

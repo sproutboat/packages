@@ -7,7 +7,6 @@ import { createD1Store } from "../../wire/src/d1";
 
 const source = readFileSync(new URL("./native-fetch-prelude.js", import.meta.url), "utf8");
 let store;
-// oxlint-disable-next-line no-function-constructor -- the prelude is prepended as text in production too
 const { makeD1, doSql } = new Function(
   "Porffor",
   "__testCall",
@@ -204,7 +203,6 @@ test("from 2026-10-24: empty SQL, transactions, exec() and sessions as in worker
 
 // __sbD1IsTransaction replaced `/^(BEGIN|COMMIT|END|ROLLBACK|SAVEPOINT|RELEASE)\b/i.test(text)`.
 test("a statement is a transaction keyword exactly as the regular expression it replaced said", () => {
-  // oxlint-disable-next-line no-function-constructor -- the prelude is prepended as text in production too
   const { isTx } = new Function("Porffor", `${source}\nreturn { isTx: __sbD1IsTransaction };`)({ c: () => "" });
   const old = (text) => /^(BEGIN|COMMIT|END|ROLLBACK|SAVEPOINT|RELEASE)\b/i.test(text);
   const cases = [

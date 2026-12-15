@@ -38,7 +38,6 @@ const call = (json) => {
   })();
   return JSON.stringify(reply);
 };
-// oxlint-disable-next-line no-function-constructor -- the prelude is prepended as text in production too
 const { makeEnv } = new Function(
   "Porffor",
   "__testCall",

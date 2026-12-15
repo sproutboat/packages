@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { stripVTControlCharacters } from "node:util";
 import { ensurePorfforA21 } from "../../toolchain/src/a21/acquire";
 import { standaloneA21Channel, standaloneChannel } from "../../toolchain/src/a21/standalone-channel";
 
@@ -39,11 +40,7 @@ try {
   assert.equal(compile.exitCode, 0, new TextDecoder().decode(compile.stderr));
   const run = Bun.spawnSync([binary], { stdout: "pipe", stderr: "pipe" });
   assert.equal(run.exitCode, 0, new TextDecoder().decode(run.stderr));
-  const lines = new TextDecoder()
-    .decode(run.stdout)
-    .replace(/\u001b\[[0-9;]*m/g, "")
-    .trim()
-    .split("\n");
+  const lines = stripVTControlCharacters(new TextDecoder().decode(run.stdout)).trim().split("\n");
   assert.deepEqual(lines, want);
   console.log(`ok: ${lines.length} recursion and closure callee programs`);
 } finally {

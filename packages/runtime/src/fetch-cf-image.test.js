@@ -5,7 +5,6 @@ import { afterAll, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 
 const source = readFileSync(new URL("./native-fetch-prelude.js", import.meta.url), "utf8");
-// oxlint-disable-next-line no-function-constructor -- the prelude is prepended as text in production too
 const load = new Function("Porffor", `${source}\nreturn __sbInstallFetch;`);
 const installFetch = load({ c: () => "" });
 
@@ -27,7 +26,6 @@ const sandbox = new Proxy(classes, {
   get: (target, key) => (key in target ? target[key] : globalThis[key]),
   set: (target, key, value) => ((target[key] = value), true),
 });
-// oxlint-disable-next-line no-function-constructor -- the classes are composed as text in the native build too
 const loadClasses = new Function("Porffor", "globalThis", `${classesSource}\nreturn globalThis;`);
 const web = loadClasses(porffor, sandbox);
 

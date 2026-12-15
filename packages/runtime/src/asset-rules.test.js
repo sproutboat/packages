@@ -7,7 +7,6 @@ const source = readFileSync(new URL("./native-fetch-prelude.js", import.meta.url
 const start = source.indexOf("function __sbRuleAlpha(");
 const end = source.indexOf("// Installed only when the project declares bindings.", start);
 if (start < 0 || end < start) throw new Error("asset rule helpers not found");
-// oxlint-disable-next-line no-function-constructor -- test the text-only native prelude
 const load = new Function(
   "__sbRawBodyResponse",
   source.slice(start, end) +

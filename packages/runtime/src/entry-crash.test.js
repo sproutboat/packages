@@ -6,7 +6,6 @@ import { fileURLToPath } from "node:url";
 
 const src = readFileSync(fileURLToPath(new URL("./native-fetch-prelude.js", import.meta.url)), "utf8");
 
-// oxlint-disable-next-line no-function-constructor -- lifting the whole text-only prelude for test
 const load = new Function(
   "Porffor",
   "__envMap",

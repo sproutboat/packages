@@ -4084,6 +4084,7 @@ if (globalThis.structuredClone == null) {
       const Ctor = errorTypes[value.name] || Error;
       out = new Ctor(value.message);
     } else if (Array.isArray(value)) {
+      // oxlint-disable-next-line unicorn/no-new-array -- a sparse array of the source's length; Array.from would fill the holes
       out = new Array(value.length);
       memo.set(value, out);
       for (const k of Object.keys(value)) out[k] = clone(value[k], memo);
@@ -4726,7 +4727,7 @@ function __sbScImportRsa(format, keyData, a, extractable, usages) {
     const list = __sbScUsages(usages, __sbScAllowed(a.name)[0], "import", "public " + a.name);
     try {
       __sbScUnframe(__sbScCall(__SBC_DECODE_SPKI, "", der, "", ""));
-    } catch (e) {
+    } catch {
       throw __sbScErr("DataError", "Invalid SPKI input.");
     }
     return __sbScRsaKey(der, "public", a, extractable, list);
@@ -4737,7 +4738,7 @@ function __sbScImportRsa(format, keyData, a, extractable, usages) {
     __sbScNeedUsages(list);
     try {
       __sbScUnframe(__sbScCall(__SBC_DECODE_PKCS8, "", der, "", ""));
-    } catch (e) {
+    } catch {
       throw __sbScErr("DataError", "Invalid PKCS8 input.");
     }
     return __sbScRsaKey(der, "private", a, extractable, list);
@@ -4785,7 +4786,7 @@ function __sbScImportEc(format, keyData, a, extractable, usages) {
     let parts = null;
     try {
       parts = __sbScUnframe(__sbScCall(__SBC_DECODE_SPKI, "", der, "", ""));
-    } catch (e) {
+    } catch {
       throw __sbScErr("DataError", "Invalid SPKI input.");
     }
     if (parts.kind !== __SBC_K_EC || parts.curve !== curve || !pointOk(parts.list[0])) throw __sbScErr("DataError", "The key is not a valid " + __sbScCurveName(curve) + " public key.");
@@ -4798,7 +4799,7 @@ function __sbScImportEc(format, keyData, a, extractable, usages) {
     let parts = null;
     try {
       parts = __sbScUnframe(__sbScCall(__SBC_DECODE_PKCS8, "", der, "", ""));
-    } catch (e) {
+    } catch {
       throw __sbScErr("DataError", "Invalid PKCS8 input.");
     }
     if (parts.kind !== __SBC_K_EC || parts.curve !== curve) throw __sbScErr("DataError", "The key is not a " + __sbScCurveName(curve) + " private key.");
@@ -4841,7 +4842,7 @@ function __sbScImportEd(format, keyData, a, extractable, usages) {
     let parts = null;
     try {
       parts = __sbScUnframe(__sbScCall(__SBC_DECODE_SPKI, "", der, "", ""));
-    } catch (e) {
+    } catch {
       throw __sbScErr("DataError", "Invalid SPKI input.");
     }
     if (parts.kind !== (a.name === "X25519" ? __SBC_K_X : __SBC_K_ED)) throw __sbScErr("DataError", "The key is not an " + a.name + " key.");
@@ -4854,7 +4855,7 @@ function __sbScImportEd(format, keyData, a, extractable, usages) {
     let parts = null;
     try {
       parts = __sbScUnframe(__sbScCall(__SBC_DECODE_PKCS8, "", der, "", ""));
-    } catch (e) {
+    } catch {
       throw __sbScErr("DataError", "Invalid PKCS8 input.");
     }
     if (parts.kind !== (a.name === "X25519" ? __SBC_K_X : __SBC_K_ED)) throw __sbScErr("DataError", "The key is not an " + a.name + " key.");
@@ -5162,7 +5163,7 @@ function __sbScUnwrap(format, wrapped, unwrappingKey, unwrapAlgorithm, keyAlgori
   if (format === "jwk") {
     try {
       data = JSON.parse(__sbFromUtf8(plain));
-    } catch (e) {
+    } catch {
       throw __sbScErr("DataError", "The unwrapped key is not valid JSON.");
     }
   } else data = __sbBufFrom(plain);
@@ -5194,7 +5195,7 @@ function __sbScDeriveBits(algorithm, baseKey, length, usage) {
     if (length % 8 !== 0) throw __sbScErr("OperationError", "HKDF requires a derived key length that is a multiple of eight (requested " + length + ").");
     try {
       return __sbScCall(__SBC_HKDF, a.hashBits + "," + length / 8, baseKey.__sbM, salt, info);
-    } catch (e) {
+    } catch {
       throw __sbScErr("OperationError", "HKDF deriveBits failed.");
     }
   }
@@ -6293,6 +6294,7 @@ function __sbEncodeUtf8Native(text) {
   if (size < 0) return null;
   const out = new Uint8Array(size);
   let filled = 0;
+  // oxlint-disable-next-line no-unused-expressions -- Porffor.c`...` is inline C the compiler consumes, not a JS expression.
   Porffor.c`
     if (out.type == 81 && *(int32_t*)(MEM + (u32)out.val) == (int32_t)size && (text.type == 195 || text.type == 67)) {
       const unsigned char* __s = (const unsigned char*)(MEM + (u32)text.val + 4);
@@ -10940,7 +10942,7 @@ function __sbGroupFlush() {
   let failed = false;
   try {
     failed = Number(__sbLtxRaw("f")) < 0;
-  } catch (e) {
+  } catch {
     failed = true;
   }
   for (let i = 0; i < list.length; i++) {
@@ -16813,6 +16815,7 @@ globalThis.__sbOnUnhandledRejection = function (reason, promise) {
 // or disable). The patched Porffor (async-context.ts) keeps one "current context" that every promise reaction, await and
 // timer records and restores. Here it is a frame (the stores entered so far, two parallel arrays), never mutated: run() makes a new one.
 function __sbCtxGet() {
+  // oxlint-disable-next-line no-unassigned-vars -- `frame` is assigned inside the RawC block below, not by JS.
   let frame;
   // oxlint-disable-next-line no-unused-expressions -- Porffor.c`...` is inline C the compiler consumes, not a JS expression.
   Porffor.c`

@@ -31,6 +31,7 @@ async function run(path, id, delay) {
       const seen = [als.getStore().id];
       await sleep(delay);
       seen.push(als.getStore().id);
+      // oxlint-disable-next-line unicorn/no-unnecessary-await -- the case under test: an await of a plain value must keep the store
       await null;
       seen.push(als.getStore().id);
       await Promise.resolve().then(() => seen.push(als.getStore().id));
@@ -65,7 +66,7 @@ async function run(path, id, delay) {
       });
       try {
         await Promise.reject(new Error("r"));
-      } catch (e) {
+      } catch {
         seen.push("c" + als.getStore().id);
       }
       await Promise.allSettled([Promise.reject(new Error("s"))]);

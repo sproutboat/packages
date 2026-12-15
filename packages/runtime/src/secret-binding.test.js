@@ -12,7 +12,6 @@ const transport = read("./transport-embedded.js");
 const start = prelude.indexOf("for (let i = 0; i < (bindings.secrets || []).length; i++) {");
 const end = prelude.indexOf("for (let i = 0; i < (bindings.d1 || []).length; i++) {", start);
 if (start === -1 || end === -1) throw new Error("secrets loop not found in the prelude");
-// oxlint-disable-next-line no-function-constructor -- lifting a block out of the text-only prelude for test
 const install = new Function("__sbRpc", "bindings", "target", prelude.slice(start, end));
 
 // The embedded transport's op, run against a fake environment: `__sbEnv` answers "" for a name that is not there AND for one set to "", and `__sbEnvSet` tells them apart
@@ -20,7 +19,6 @@ const install = new Function("__sbRpc", "bindings", "target", prelude.slice(star
 const opStart = transport.indexOf('if (op === "secret.get") {');
 const opEnd = transport.indexOf('if (op === "d1.query"', opStart);
 if (opStart === -1 || opEnd === -1) throw new Error("secret.get op not found in the embedded transport");
-// oxlint-disable-next-line no-function-constructor -- same
 const embedded = new Function(
   "op",
   "msg",

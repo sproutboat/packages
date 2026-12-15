@@ -10,7 +10,6 @@ const readers = src.slice(
   src.indexOf("function __sbInstallBodyPromises("),
 );
 if (!decoder || !ingress || !rawBody || !readers) throw new Error("Ingress decoder source not found");
-// oxlint-disable-next-line no-function-constructor -- Exercise the text-only runtime prelude.
 const load = new Function(
   "promises",
   `// The C fast paths (Porffor.c) cannot run here: the stubs make the JS fallback run.\nfunction __sbFromUtf8Native() { return ""; }\nfunction __sbToBytesNative() { return ""; }\nfunction __sbCompatDate() { return undefined; }\nfunction __sbIsFn(v) { return typeof v === "function"; }\n${readers}\n__sbBodyPromisesOn = promises;\n${decoder}\n${rawBody}\n${ingress}\nreturn __sbDecodeIngress;`,

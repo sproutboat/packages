@@ -257,7 +257,6 @@ int main(void) {
     if (r.ok === false) throw new Error("sqlite: " + r.error);
     return r;
   };
-  // oxlint-disable-next-line no-function-constructor -- lifting a block out of the text-only transport
   const scriptRaw = (path: string, text: string) => sqlRaw(":script " + path, text, "[]");
   // __sbSqlRowsRaw as the transport's C block gives it: an error is [header JSON], a result is
   // ["", rows, columns, changes, rowid], BLOBs as byte arrays.
@@ -329,7 +328,6 @@ int main(void) {
       if (r.ok === false) throw new Error("sqlite: " + r.error);
       return r;
     };
-    // oxlint-disable-next-line no-function-constructor -- lifting a block out of the text-only transport
     const lifted = new Function(
       "__sbSqlRaw",
       "__sbSql",
@@ -338,7 +336,6 @@ int main(void) {
       `${transport.slice(opsStart, opsEnd)}\nreturn { __sbD1Run, __sbD1Batch, __sbD1Open, __sbD1ExecLines };`,
     )(raw, run, (path: string, text: string) => raw(":script " + path, text, "[]"), rowsOf(raw));
     const lift = (dir: string, limit: number) =>
-      // oxlint-disable-next-line no-function-constructor -- lifting a block out of the text-only transport
       new Function(
         "__sbEnv",
         "__sbDir",
@@ -581,7 +578,6 @@ int main(void) {
   ops.__sbD1Run(ltx, "UPDATE e SET v = 'thawed' WHERE id = 10", [], true);
   assert.equal(ltxFiles(), spool + 1, "writes, and capture, resume under the quota");
   // Break capture just before the batch's RELEASE.
-  // oxlint-disable-next-line no-function-constructor -- lifting a block out of the text-only transport
   const breaking = new Function(
     "__sbSqlRaw",
     "__sbSql",

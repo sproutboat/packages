@@ -10,7 +10,6 @@ const end = src.indexOf("globalThis.__sbEntry");
 if (start === -1 || end === -1 || end < start) throw new Error("client-ip helper block not found in prelude");
 
 let env = {};
-// oxlint-disable-next-line no-function-constructor -- lifting a pure block out of the text-only prelude for test
 const load = new Function(
   "__envMap",
   `${src.slice(start, end)}

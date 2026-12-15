@@ -94,8 +94,8 @@ export function parseAssetsIgnore(text: string): (path: string, isDir: boolean) 
         .replace(/\*\*/g, "\u0001")
         .replace(/\*/g, "[^/]*")
         .replace(/\?/g, "[^/]")
-        .replace(/\u0000/g, "(?:.*/)?")
-        .replace(/\u0001/g, ".*");
+        .replaceAll("\u0000", "(?:.*/)?")
+        .replaceAll("\u0001", ".*");
       return { negate, dirOnly, rx: new RegExp(`^${anchored ? "" : "(?:.*/)?"}${body}$`) };
     });
   return (path, isDir) => {

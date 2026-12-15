@@ -7,7 +7,7 @@ globalThis.__release = {};
 globalThis.__zombie = {};
 
 export class Obj {
-  constructor(state, env) {
+  constructor(state) {
     this.state = state;
     this.mem = 0;
     this.ctor = 0;

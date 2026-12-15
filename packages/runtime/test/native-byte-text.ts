@@ -37,7 +37,6 @@ const lift = (from: string, to: string) => {
   assert(start >= 0 && end > start, `${from} block not found in prelude`);
   return core.slice(start, end);
 };
-// oxlint-disable-next-line no-function-constructor -- lifting pure blocks out of the text-only prelude for the reference
 const reference = new Function(
   `function __sbFromUtf8Native() { return ""; }\nfunction __sbToBytesNative() { return ""; }\n` +
     lift("function __sbIsStr(", "function __sbIsFn(") +

@@ -41,7 +41,6 @@ function sqlRaw(path, sql, paramsJson) {
 // A fresh copy of the transport per app process: its module state (schema flag, prune clock) is per process.
 function process(dir, compat = "2026-11-19") {
   const patched = source.replace("function __sbSqlRaw(", "function __sbSqlRawC(");
-  // oxlint-disable-next-line no-function-constructor -- the transport is spliced in as text in production too
   const load = new Function(
     "Porffor",
     "__sbSqlRaw",

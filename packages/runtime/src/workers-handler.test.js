@@ -2,7 +2,6 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 
 const source = readFileSync(new URL("./native-fetch-prelude.js", import.meta.url), "utf8");
-// oxlint-disable-next-line no-function-constructor -- the prelude is prepended as text in production too
 const load = new Function(
   "Porffor",
   `function __sbRequestBegin() {}\n${source}\n__sbTriggerAuthed = () => true; return { entry: __sbEntry, queue: __sbRunQueueBatch };`,

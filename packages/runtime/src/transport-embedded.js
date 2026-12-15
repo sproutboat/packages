@@ -7037,7 +7037,7 @@ function __sbAePrune(store, dataset, now) {
         "DELETE FROM ae WHERE rowid IN (SELECT rowid FROM ae WHERE dataset = ?1 ORDER BY ts LIMIT ?2)",
         [dataset, over < room ? over : room],
       );
-  } catch (error) {
+  } catch {
     // A point already written must not turn into a failed write because pruning could not run; the next window retries.
   }
 }
@@ -7218,7 +7218,7 @@ function __sbEmbeddedDispatch(msg) {
         const parsed = new URL(String(msg.url));
         pathname = parsed.pathname + parsed.search;
         headerText += "x-sb-url: " + parsed.href + "\r\n";
-      } catch (e) {
+      } catch {
         const p = String(msg.url || "/");
         pathname = p.charAt(0) === "/" ? p : "/" + p;
       }
@@ -8036,7 +8036,7 @@ function __sbAssetDecodePath(path) {
     let d = "";
     try {
       d = decodeURIComponent(seg);
-    } catch (e) {
+    } catch {
       return null;
     }
     if (d === "." || d === "..") return null;

@@ -1913,7 +1913,7 @@ test("listen(): a service.fetch body streamed in FRAME_V1_MORE frames reaches th
   const arrivals: { text: string; at: number }[] = [];
   const fetchImpl: FetchLike = async (_url, init) => {
     // SAFETY: the broker passes the BodySink's ReadableStream as the body of a streamed request.
-    const reader = (init?.body as ReadableStream<Uint8Array>).getReader();
+    const reader = (init!.body as ReadableStream<Uint8Array>).getReader();
     for (;;) {
       const { value, done } = await reader.read();
       if (done) break;

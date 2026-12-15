@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
-import { cpSync, mkdirSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { cpSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Database } from "bun:sqlite";
 import { restore } from "./ltx-restore.ts";
-import { buildDriver, spawnDriver, type Driver } from "./s1b-driver.ts";
+import { buildDriver, spawnDriver } from "./s1b-driver.ts";
 import { Disk, parseTrace, type Op } from "./plsim.ts";
 
 // Design 029 stage S1b: the crash campaign for the capture's write path. 1. Power loss (Linux, strace): a cut after nearly every syscall is rebuilt
@@ -194,7 +194,7 @@ async function runScenario(
         if (h.ack?.store) next.store.add(h.ack.store);
       }
       held.length = 0;
-    } else if (c.ack && /^0 /.test(replies[i])) {
+    } else if (c.ack && replies[i].startsWith("0 ")) {
       if (c.ack.d1) next.d1.add(c.ack.d1);
       if (c.ack.store) next.store.add(c.ack.store);
     }

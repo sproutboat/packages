@@ -4,7 +4,6 @@ import { readFileSync } from "node:fs";
 // Queues from compatibility date 2026-10-31 (producer checks and content types, the
 // consumer's message and batch, first-call-wins, retry settings), against a fake transport.
 const source = readFileSync(new URL("./native-fetch-prelude.js", import.meta.url), "utf8");
-// oxlint-disable-next-line no-function-constructor -- the prelude is prepended as text in production too
 const load = new Function(
   "Porffor",
   `var __sbCall = (text) => globalThis.__sbTestCall(text);\n${source}\nreturn { install: __sbInstallBindings, run: __sbRunQueueBatch };`,

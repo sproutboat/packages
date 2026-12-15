@@ -9,7 +9,6 @@ const src = readFileSync(fileURLToPath(new URL("./native-fetch-prelude.js", impo
 const start = src.indexOf("function __sbPortColon(");
 const end = src.indexOf("__sbDefineURLAccessor(", start);
 if (start === -1 || end === -1) throw new Error("__sbPortColon not found in prelude");
-// oxlint-disable-next-line no-function-constructor -- lifting a pure block out of the text-only prelude for test
 const portColon = new Function(`${src.slice(start, end)}\nreturn __sbPortColon;`)();
 const split = (host) => {
   const c = portColon(host);

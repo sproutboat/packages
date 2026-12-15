@@ -1,4 +1,6 @@
 export default {
+  categories: { correctness: "error" },
+  options: { reportUnusedDisableDirectives: "error" },
   ignorePatterns: [
     "packages/emit/test/fixtures/**",
     ".agent/**",

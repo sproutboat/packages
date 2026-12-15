@@ -59,7 +59,6 @@ function testClasses() {
   return { TestRequest, TestResponse };
 }
 
-// oxlint-disable-next-line no-function-constructor -- the prelude is prepended as text in production too
 const load = new Function(
   "__sbDate",
   "Request",

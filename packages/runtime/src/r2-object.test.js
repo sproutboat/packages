@@ -26,7 +26,6 @@ if (utf8Start === -1 || utf8End === -1) throw new Error("__sbFromUtf8 block not 
 if (rawStart === -1 || rawEnd === -1) throw new Error("__sbRawBodyResponse block not found in prelude");
 if (r2Start === -1 || r2End === -1 || r2End < r2Start) throw new Error("__sbR2Object block not found in prelude");
 
-// oxlint-disable-next-line no-function-constructor -- lifting pure blocks out of the text-only prelude for test
 const load = new Function(
   "__sbRpc",
   "__sbR2MultipartPut",

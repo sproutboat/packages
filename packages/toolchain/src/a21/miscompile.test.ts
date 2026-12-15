@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { stripVTControlCharacters } from "node:util";
 import { extractPatchedTree } from "./patched-tree";
 
 // Three miscompiles the control-plane spike found on Porffor alpha 22 (postgres.js and drizzle-orm
@@ -320,11 +321,7 @@ for (const channel of ["alpha-26"] as const) {
       expect(compile.exitCode, new TextDecoder().decode(compile.stderr)).toBe(0);
       const out = Bun.spawnSync([binary], { stdout: "pipe", stderr: "pipe" });
       expect(out.exitCode, new TextDecoder().decode(out.stderr)).toBe(0);
-      return new TextDecoder()
-        .decode(out.stdout)
-        .replace(/\u001b\[[0-9;]*m/g, "")
-        .trim()
-        .split("\n");
+      return stripVTControlCharacters(new TextDecoder().decode(out.stdout)).trim().split("\n");
     }
 
     test("a method call on an unknown receiver evaluates its arguments left to right (Buffer#toString(enc, i, i += n))", async () => {
