@@ -10,7 +10,7 @@
 - Not vendored: the opt-in Effect rules (`src/effect/`) and the later rules (`no-array-filter-map`,
   `no-reduce-accumulator-copy`, `require-readable-spacing`).
 - Checked on oxlint 1.97.0 with `@oxlint/plugins` 1.97.0: the plugin loads and reports the same findings as on the
-  previous pin (oxlint 1.85.0).
+  previous pin (oxlint 1.82.0).
 
 ## Updating
 
