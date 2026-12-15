@@ -1,15 +1,15 @@
 {
   "broker": {
-    "sha256": "1cd3dbf2cedd817d69bf3c27be7a5577e894882ffdabe70b704421677e32c193",
-    "canonicalSha256": "1cd3dbf2cedd817d69bf3c27be7a5577e894882ffdabe70b704421677e32c193",
-    "bytes": 636422,
-    "preludeSha256": "ff54f1b0696a26f3fa931170a60758ff53c7c30dc835dc994fd58232649917a7"
+    "sha256": "85fa860d770888fb155946b789a04ab1425401960f85845fb38dc5a2af092471",
+    "canonicalSha256": "85fa860d770888fb155946b789a04ab1425401960f85845fb38dc5a2af092471",
+    "bytes": 636785,
+    "preludeSha256": "87b52910591d7be52b042ddfb8cce38f20d830664f17a2681eaa4624d8fae5f7"
   },
   "cloud": {
-    "sha256": "7211ddcb53cd0ebf015c72ffd9e3eee25defcac2142eee3b4023c62da0cef177",
-    "canonicalSha256": "5392643d038b09047000e072dbd2b9d950f7b526159f4f627a7c873831a35a2d",
-    "bytes": 1247208,
-    "preludeSha256": "57d62dc19316c5ec1a4ce8cb844e7755ef3f472e967d6e6b182f65fbb6127044",
+    "sha256": "84c7da7990b44624d91f9a975823c1f4fb25e11fc9aacf5a9407340a3052fd06",
+    "canonicalSha256": "1e732b6db8c3002f886107f9c3f4112286eda548baaec4eaecb0cddf04c2be52",
+    "bytes": 1247555,
+    "preludeSha256": "e30fd0c4a950f9d276bc09057b8f82ff52b2abc9bff4ab320708197c764bf57a",
     "assetBake": true
   }
 }
