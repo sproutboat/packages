@@ -12,8 +12,7 @@ sql.onFailure = (error) => {
 };
 const sessions = new Map<string, ReturnType<typeof startBroker>>();
 const limit = Number(process.argv[2] ?? 64);
-if (!Number.isSafeInteger(limit) || limit < 1 || limit > 256)
-  throw new Error("invalid session limit");
+if (!Number.isSafeInteger(limit) || limit < 1 || limit > 256) throw new Error("invalid session limit");
 try {
   for await (const line of console) {
     let requestId = 0;
@@ -32,8 +31,7 @@ try {
       if (msg.op === "register") {
         if (sessions.has(msg.id)) throw new Error("session already registered");
         if (sessions.size >= limit) throw new Error("broker session limit reached");
-        if (!Array.isArray(msg.args) || !msg.args.every(isString))
-          throw new Error("invalid session arguments");
+        if (!Array.isArray(msg.args) || !msg.args.every(isString)) throw new Error("invalid session arguments");
         sessions.set(msg.id, startBroker(msg.args, sql));
       } else if (msg.op === "remove") {
         sessions.get(msg.id)?.close();
