@@ -1,7 +1,13 @@
 import { afterEach, expect, test } from "bun:test";
 import { gzipSync } from "node:zlib";
 import { createBroker } from "./broker";
-import { createEgressHandler, EGRESS_ERROR_HEADER, EGRESS_TOKEN_HEADER, EGRESS_URL_HEADER, vettedFetch } from "./egress";
+import {
+  createEgressHandler,
+  EGRESS_ERROR_HEADER,
+  EGRESS_TOKEN_HEADER,
+  EGRESS_URL_HEADER,
+  vettedFetch,
+} from "./egress";
 
 const TOKEN = "egress-test-token";
 const stops: Array<() => void> = [];
@@ -126,6 +132,8 @@ test("an address that cannot be connected to falls through to the next, and only
     tried.push(new URL(url).hostname);
     throw reset;
   };
-  await expect(vettedFetch(new URL("https://one.example/"), {}, { resolve, allow: [], fetchImpl: failing })).rejects.toBe(reset);
+  await expect(
+    vettedFetch(new URL("https://one.example/"), {}, { resolve, allow: [], fetchImpl: failing }),
+  ).rejects.toBe(reset);
   expect(tried).toEqual(["[2606:4700::1111]"]);
 });
