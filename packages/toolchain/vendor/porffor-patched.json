@@ -30,25 +30,24 @@
       "0019-codegen-a-numeric-fast-path-for-relational-compares-.patch",
       "0020-codegen-a-self-reference-reuses-the-callee-not-a-new.patch",
       "0021-codegen-a-name-index-for-the-builtin-shadow-lookup-P.patch",
-      "0022-builtins-regenerate-compiler-builtins_precompiled.js.patch",
-      "0023-alpha28-interpolate-inline-C-variables-in-icFreezeMe.patch",
-      "0024-builtins-regenerate-compiler-builtins_precompiled.js.patch",
-      "0025-alpha28-interpolate-both-inline-C-vars-in-icFreezeMe.patch",
-      "0026-builtins-regenerate-compiler-builtins_precompiled.js.patch",
-      "0027-render-restore-pinned-function-record-layout-at-1-Mi.patch",
-      "0028-codegen-keep-suspension-positions-per-function-AST-m.patch",
-      "0029-render-restore-pointer-thunk-table-for-fork-template.patch"
+      "0022-alpha28-interpolate-inline-C-variables-in-icFreezeMe.patch",
+      "0023-alpha28-interpolate-both-inline-C-vars-in-icFreezeMe.patch",
+      "0024-render-restore-pinned-function-record-layout-at-1-Mi.patch",
+      "0025-codegen-keep-suspension-positions-per-function-AST-m.patch",
+      "0026-render-restore-pointer-thunk-table-for-fork-template.patch",
+      "0027-codegen-typed-array-element-access-inline-with-one-c.patch",
+      "0028-builtins-regenerate-compiler-builtins_precompiled.js.patch"
     ],
-    "sha256": "54f9d18ebf5aa7fc60bac64e099ec9a2ea7e754578b6343d286496479f2d7efa"
+    "sha256": "f10e069d7e07764c664ca4c4f6681b3faad8553b0da8cba9ebb1a90cfc79e71d"
   },
   "tar": {
-    "sha256": "1f1c759ee846b34fc617cf924d89de8647fd0e88687b102aacc2f1b811261c09",
-    "bytes": 6363648
+    "sha256": "ae4a13ea4ba8d4e5ea06b70e3b623c7a522bbac8ffbbb2690199c51d49eb0c7d",
+    "bytes": 6381568
   },
   "tarball": {
     "file": "porffor-patched.tar.gz",
-    "sha256": "80720ba9c5b3538f822c286c1c84d950bdca44e10353a6216bcd0fe0b42e610f",
-    "bytes": 1611525,
+    "sha256": "fe3716655232c7b3eab20a74bb18cf797afdb2efbe5f3dabe6d16e1c8d20c31e",
+    "bytes": 1618375,
     "compressor": "bun 1.4.4 gzipSync level 9"
   }
 }

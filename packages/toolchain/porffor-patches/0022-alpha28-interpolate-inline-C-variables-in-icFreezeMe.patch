@@ -3,6 +3,13 @@ From: sproutboat <noreply@sproutboat.com>
 Date: Wed, 16 Dec 2026 16:46:01 +0000
 Subject: [PATCH] alpha28: interpolate inline C variables in icFreezeMega
 
+Porffor alpha 28 only splices JavaScript variables into inline C through `${...}` placeholders; a bare
+variable name in a `Porffor.c` template is C text. Our megamorphic-cache freeze (0014) read `keyPtr`
+without interpolation, so the generated C named an undeclared C variable. Interpolate `keyPtr` in the
+static-data test; the next patch interpolates the assignment target `isStatic` too.
+
+Class: ours
+Pass: patchIcMegaFreeze
 ---
  compiler/builtins/_internal_object.ts | 2 +-
  1 file changed, 1 insertion(+), 1 deletion(-)

@@ -69,7 +69,7 @@ async function run(argv: string[], cwd?: string): Promise<void> {
   ]);
   if (code !== 0)
     throw new Error(
-      `${argv.slice(0, 2).join(" ")} failed (${code}):\n${(err || out).trim().split("\n").slice(-1000).join("\n")}`,
+      `${argv.slice(0, 2).join(" ")} failed (${code}):\n${(err || out).trim().split("\n").slice(-20).join("\n")}`,
     );
 }
 

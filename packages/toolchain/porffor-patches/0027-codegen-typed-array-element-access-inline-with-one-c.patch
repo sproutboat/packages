@@ -1,0 +1,244 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: sproutboat <noreply@sproutboat.com>
+Date: Thu, 17 Dec 2026 09:51:52 +0100
+Subject: [PATCH] codegen: typed array element access inline with one compact
+ check (P20, P20b)
+
+A typed array built by `new Uint8Array(n)` is untyped to codegen, so `a[i]` and `a[i] = v` went through
+shared helpers and, except for Uint8Array, a second call per access. Alpha 28 kept the old codegen while
+adding Float16Array. Inline every element kind at the access site: Uint8Array (Buffer, encoders, crypto)
+has its own check and load/store; the other element kinds share one arm that checks once (value
+conversion, integer index in view, buffer attached for reads) and switches on the kind only for the
+element (Uint8ClampedArray, Int32Array, Uint32Array, Float64Array inline, the rest through the helpers
+with the value already converted); BigInt kinds convert through ToBigInt and stay out of line. A view
+whose header length is -1 gets its length from the helper; a fixed view read checks the buffer is
+attached, so a detached view reads undefined instead of the old bytes. A rejected Number key reads
+undefined and stores nothing after the single ToNumber. The precompiled builtins keep their own element
+checks. This replaces the former two patches P20/P20b on alpha 28 and carries Float16Array stores.
+
+Class: upstream
+Upstream: not filed
+Pass: bun test packages/toolchain/src/a21; typed array repros vs bun
+---
+ compiler/codegen.js | 153 ++++++++++++++++++++++++++++++++++----------
+ 1 file changed, 120 insertions(+), 33 deletions(-)
+
+diff --git a/compiler/codegen.js b/compiler/codegen.js
+index 4509ed21f965f4f7abe0b35e8f6caefa22148af6..02c5acf3a76fc9f12ed6773f91a62b5980708390 100644
+--- a/compiler/codegen.js
++++ b/compiler/codegen.js
+@@ -3837,10 +3837,10 @@ const generateAssign = (scope, decl, valueUnused = false) => {
+       return res;
+     };
+ 
+-    const taSet = t => () => {
++    const taSet = (t, exact = false) => () => {
+       const v = reuse(scope, op === '=' ? simpleValue
+-        : compound(typedArrayGet(scope, obj, prop, t)));
+-      typedArraySet(scope, obj, prop, t, v);
++        : compound(typedArrayGet(scope, obj, prop, t, exact)));
++      typedArraySet(scope, obj, prop, t, v, exact);
+       return v[N_TYPE] === T.jsval ? v : valNumber(v);
+     };
+ 
+@@ -3850,13 +3850,14 @@ const generateAssign = (scope, decl, valueUnused = false) => {
+       return builtinCall(scope, '__Porffor_typedArray_setIndex', [ obj, prop, v ]);
+     };
+ 
+-    // unknown receivers inline only Uint8Array (Buffer), other typed arrays share one call
++    // unknown receivers: Uint8Array (Buffer, encoders, crypto) has its own store, the other element kinds share one
+     const indexedMemberSetBC = [
+       [ TYPES.array, arraySet ],
+       ...(sharesTypedArrays(scope, objectKnown) ? [
+-        [ TYPES.uint8array, taSet(TYPES.uint8array) ],
+-        [ TYPED_ARRAY_TYPES.filter(t => t !== TYPES.uint8array), taSetCall ]
+-      ] : TYPED_ARRAY_TYPES.map(t => [ t, taSet(t) ]))
++        [ TYPES.uint8array, taSet(TYPES.uint8array, true) ],
++        [ TYPED_ARRAY_SHARED_KINDS, taSet(TYPED_ARRAY_SHARED_KINDS, true) ],
++        [ TYPED_ARRAY_BIGINT_KINDS, taSetCall ]
++      ] : TYPED_ARRAY_TYPES.map(t => [ t, taSet(t, !globalThis.precompile) ]))
+     ];
+ 
+     const genericMemberSetBC = [
+@@ -5122,8 +5123,13 @@ const typedArrayElements = {
+   [TYPES.biguint64array]: [ 'i64', 8, false ]
+ };
+ 
+-const typedArrayElementAddr = (obj, idx, size) =>
+-  Bin('+', T.u32, Load('u32', JvPtr(obj), 4), size === 1 ? idx : Bin('*', T.u32, idx, Const(T.u32, size)));
++// an access site inlines every element kind but the BigInt ones, whose stored value converts through a builtin call
++const TYPED_ARRAY_ELEMENT_KINDS = TYPED_ARRAY_TYPES.filter(t => t !== TYPES.bigint64array && t !== TYPES.biguint64array);
++const TYPED_ARRAY_BIGINT_KINDS = TYPED_ARRAY_TYPES.filter(t => t === TYPES.bigint64array || t === TYPES.biguint64array);
++const TYPED_ARRAY_SHARED_KINDS = TYPED_ARRAY_ELEMENT_KINDS.filter(t => t !== TYPES.uint8array);
++
++const typedArrayElementAddr = (obj, idx, size, data = Load('u32', JvPtr(obj), 4)) =>
++  Bin('+', T.u32, data, size === 1 ? idx : Bin('*', T.u32, idx, Const(T.u32, size)));
+ 
+ // stores also need a writable (not immutable) buffer
+ // behind a BigInt merge only the c conversion folds
+@@ -5140,10 +5146,37 @@ const typedArrayIndex = (scope, obj, prop, write = false) => {
+   };
+ };
+ 
++// An exact access site checks once for every element kind it serves, then loads or stores the one element. A Number
++// key the check rejects is no valid integer index of the view: the read is undefined and the store a no-op (after the
++// one conversion of the value), with no call. A view's header length is -1 when its buffer is resizable, growable or
++// immutable: its length then comes from the helper, which already answers 0 for a detached, out-of-bounds or (for a
++// store) immutable view. Every other view sits in a fixed-length, mutable buffer, which only changes by detaching: that
++// writes -1 into the buffer's byteLength and neither moves nor frees its bytes, which stay reachable through the view.
++// So a read checks that the buffer is attached (a detached view reads undefined, never the old bytes),
++// and a store does not: on a detached view it lands in that still-allocated storage, which no exact read returns and
++// the builtins validate before they read.
++const typedArrayExactIndex = (scope, obj, prop, write) => {
++  const num = reuse(scope, numValue(prop));
++  const idx = reuse(scope, Convert(T.u32, num, indexConvert()));
++  const header = reuse(scope, LenGet(JvPtr(obj)));
++  const len = reuse(scope, Select(Bin('==', T.i32, header, Const(T.i32, -1)),
++    builtinCall(scope, write ? '__Porffor_typedArray_writeLength' : '__Porffor_typedArray_length', [ obj ], T.i32), header));
++  const inView = Bin('&&', T.i32, Bin('==', T.i32, num, Convert(T.f64, idx, 0)), Bin('<', T.u32, idx, Convert(T.u32, len)));
++  if (write) return { idx, valid: inView };
++
++  const data = reuse(scope, Load('u32', JvPtr(obj), 4));
++
++  // the buffer's header sits at data - byteOffset - 4; a dynamic view's buffer is allocated too, and detached only
++  // when its helper length is already 0
++  const attached = Bin('>=', T.i32,
++    Load('i32', Bin('-', T.u32, Bin('-', T.u32, data, Convert(T.u32, Load('i32', JvPtr(obj), 8))), Const(T.u32, 4)), 0), Const(T.i32, 0));
++  return { idx, data, valid: Bin('&&', T.i32, inView, attached) };
++};
++
+ // idx must be in bounds
+-const typedArrayLoad = (scope, obj, idx, t) => {
++const typedArrayLoad = (scope, obj, idx, t, data) => {
+   const [ ctype, size, signed ] = typedArrayElements[t];
+-  const loaded = Load(ctype, typedArrayElementAddr(obj, idx, size), 4);
++  const loaded = Load(ctype, typedArrayElementAddr(obj, idx, size, data), 4);
+   if (t === TYPES.float16array) return coerceValue(builtinCall(scope, '__Porffor_dataview_f16ToF64', [ loaded ]), T.jsval);
+   const big = ctype === 'i64' ? builtinCall(scope, signed ? '__Porffor_bigint_fromS64' : '__Porffor_bigint_fromU64', [ loaded ]) : null;
+   return big
+@@ -5151,15 +5184,52 @@ const typedArrayLoad = (scope, obj, idx, t) => {
+     : Box(ctype === 'f32' || ctype === 'f64' ? loaded : Convert(T.f64, loaded, signed ? CONVERT_SIGNED : 0), Const(T.i32, TYPES.number));
+ };
+ 
+-const typedArrayGet = (scope, obj, prop, t) => {
+-  const { idx, valid } = typedArrayIndex(scope, obj, prop);
++// a site serving several kinds inlines the load or store of the ones hot code uses (study 117: bytes, clamped bytes
++// and Int32; hashes use Uint32, numeric code Float64), the others go through one call once the check has passed.
++// Bytes and clamped bytes read alike.
++const TYPED_ARRAY_INLINE_KINDS = [ TYPES.uint8array, TYPES.uint8clampedarray, TYPES.int32array, TYPES.uint32array, TYPES.float64array ];
++const typedArrayInlineGroups = kinds => {
++  const hot = kinds.filter(k => TYPED_ARRAY_INLINE_KINDS.includes(k));
++  const bytes = hot.filter(k => k === TYPES.uint8array || k === TYPES.uint8clampedarray);
++  return [ ...(bytes.length ? [ bytes ] : []), ...hot.filter(k => !bytes.includes(k)).map(k => [ k ]) ];
++};
++
++// t is one element kind, or for an exact site a list of kinds that all store numbers (or all BigInts)
++const typedArrayGet = (scope, obj, prop, t, exact = false) => {
++  if (!exact) {
++    const { idx, valid } = typedArrayIndex(scope, obj, prop);
++    const res = tmp(scope, T.jsval);
++    emitIf(scope, valid, () => assign(scope, res, typedArrayLoad(scope, obj, idx, t)), () => assign(scope, res, valUndefined()));
++    return res;
++  }
++
++  const kinds = Array.isArray(t) ? t : [ t ];
++  const { idx, data, valid } = typedArrayExactIndex(scope, obj, prop, false);
+   const res = tmp(scope, T.jsval);
+-  emitIf(scope, valid, () => assign(scope, res, typedArrayLoad(scope, obj, idx, t)), () => assign(scope, res, valUndefined()));
++  emitIf(scope, valid,
++    () => assign(scope, res, kinds.length === 1 ? typedArrayLoad(scope, obj, idx, kinds[0], data)
++      : typeSwitch(scope, obj, null, [
++        ...typedArrayInlineGroups(kinds).map(g => [ g, () => typedArrayLoad(scope, obj, idx, g[0], data) ]),
++        [ 'default', () => builtinCall(scope, '__Porffor_typedArray_getIndex', [ obj, prop ]) ]
++      ])),
++    () => assign(scope, res, valUndefined()));
+   return res;
+ };
+ 
+-const typedArraySet = (scope, obj, prop, t, v) => {
+-  const [ ctype, size ] = typedArrayElements[t];
++const typedArrayStore = (scope, t, addr, n) => {
++  const [ ctype ] = typedArrayElements[t];
++  let stored;
++  if (ctype === 'i64') stored = builtinCall(scope, '__Porffor_bigint_toI64', [ n ]);
++    else if (ctype === 'f32' || ctype === 'f64') stored = n;
++    else if (t === TYPES.float16array) stored = coerceValue(builtinCall(scope, '__Porffor_dataview_f64ToF16', [ n ]), T.u32);
++    else if (t === TYPES.uint8clampedarray) stored = Convert(T.u32, Un('nearest', T.f64, Bin('min', T.f64, n, Const(T.f64, 255))), 0);
++    else stored = toUint32(scope, n);
++  stmt(scope, Store(ctype, addr, 4, stored));
++};
++
++const typedArraySet = (scope, obj, prop, t, v, exact = false) => {
++  const kinds = Array.isArray(t) ? t : [ t ];
++  const [ ctype ] = typedArrayElements[kinds[0]];
+   let n;
+   if (ctype === 'i64') {
+     n = reuse(scope, builtinCall(scope, '__ecma262_ToBigInt', [ v ]));
+@@ -5172,16 +5242,24 @@ const typedArraySet = (scope, obj, prop, t, v) => {
+       () => assign(scope, n, numValue(builtinCall(scope, '__ecma262_ToNumber', [ v ]))));
+   }
+ 
+-  const { idx, valid } = typedArrayIndex(scope, obj, prop, true);
++  if (!exact) {
++    const [ , size ] = typedArrayElements[t];
++    const { idx, valid } = typedArrayIndex(scope, obj, prop, true);
++    emitIf(scope, valid, () => typedArrayStore(scope, t, reuse(scope, typedArrayElementAddr(obj, idx, size)), n));
++    return;
++  }
++
++  // a Number key is a canonical numeric index: an invalid one is a no-op after the one conversion above; a kind that
++  // is not inlined gets the converted value (a valueOf must not run twice)
++  const { idx, valid } = typedArrayExactIndex(scope, obj, prop, true);
+   emitIf(scope, valid, () => {
+-    const addr = reuse(scope, typedArrayElementAddr(obj, idx, size));
+-    let stored;
+-    if (ctype === 'i64') stored = builtinCall(scope, '__Porffor_bigint_toI64', [ n ]);
+-      else if (ctype === 'f32' || ctype === 'f64') stored = n;
+-      else if (t === TYPES.float16array) stored = coerceValue(builtinCall(scope, '__Porffor_dataview_f64ToF16', [ n ]), T.u32);
+-      else if (t === TYPES.uint8clampedarray) stored = Convert(T.u32, Un('nearest', T.f64, Bin('min', T.f64, n, Const(T.f64, 255))), 0);
+-      else stored = toUint32(scope, n);
+-    stmt(scope, Store(ctype, addr, 4, stored));
++    const data = reuse(scope, Load('u32', JvPtr(obj), 4));
++    const store = k => typedArrayStore(scope, k, typedArrayElementAddr(obj, idx, typedArrayElements[k][1], data), n);
++    if (kinds.length === 1) return store(kinds[0]);
++    typeSwitch(scope, obj, null, [
++      ...kinds.filter(k => TYPED_ARRAY_INLINE_KINDS.includes(k)).map(k => [ k, () => (store(k), valUndefined()) ]),
++      [ 'default', () => builtinCall(scope, '__Porffor_typedArray_setIndex', [ obj, prop, valNumber(n) ]) ]
++    ]);
+   });
+ };
+ 
+@@ -5619,16 +5697,25 @@ const generateMember = (scope, decl, objValue = null) => {
+       return res;
+     } ],
+     [ [ TYPES.string, TYPES.bytestring ], () => builtinCall(scope, '__Porffor_string_get', [ obj, prop ]) ],
+-    // unknown receivers share the rest
+-    ...(known == null && !globalThis.precompile && !Prefs.d && !decl._sharedDispatch ? [ [ 'default', () => {
+-      const func = sharedFunc('((o, k) => o[k])', scope, 'get');
+-      return Call(func.index, [ obj, coerceValue(prop, T.jsval) ], func.retType);
+-    } ] ] : [
+-      // unknown receivers inline only Uint8Array (Buffer), other typed arrays share one call
+-      ...(sharesTypedArrays(scope, known) ? [
++    // unknown receivers: Uint8Array has its own inline read, the other element kinds share one, the rest share one call
++    ...(known == null && !globalThis.precompile && !Prefs.d && !decl._sharedDispatch ? [
++      [ TYPES.uint8array, () => typedArrayGet(scope, obj, prop, TYPES.uint8array, true) ],
++      [ TYPED_ARRAY_SHARED_KINDS, () => typedArrayGet(scope, obj, prop, TYPED_ARRAY_SHARED_KINDS, true) ],
++      [ TYPED_ARRAY_BIGINT_KINDS, () => builtinCall(scope, '__Porffor_object_get', [ obj, coerceValue(prop, T.jsval) ]) ],
++      [ 'default', () => {
++        const func = sharedFunc('((o, k) => o[k])', scope, 'get');
++        return Call(func.index, [ obj, coerceValue(prop, T.jsval) ], func.retType);
++      } ]
++    ] : [
++      // shared dispatch bodies and -d builds take the exact typed array arms; the precompiled builtins keep their own checks
++      ...(!globalThis.precompile ? [
++        [ TYPES.uint8array, () => typedArrayGet(scope, obj, prop, TYPES.uint8array, true) ],
++        [ TYPED_ARRAY_SHARED_KINDS, () => typedArrayGet(scope, obj, prop, TYPED_ARRAY_SHARED_KINDS, true) ],
++        [ TYPED_ARRAY_BIGINT_KINDS, () => builtinCall(scope, '__Porffor_object_get', [ obj, coerceValue(prop, T.jsval) ]) ]
++      ] : sharesTypedArrays(scope, known) ? [
+         [ TYPES.uint8array, () => typedArrayGet(scope, obj, prop, TYPES.uint8array) ],
+         [ TYPED_ARRAY_TYPES.filter(t => t !== TYPES.uint8array), () => builtinCall(scope, '__Porffor_typedArray_getIndex', [ obj, prop ]) ]
+-      ] : TYPED_ARRAY_TYPES.map(t => [ t, () => typedArrayGet(scope, obj, prop, t) ])),
++      ] : TYPED_ARRAY_TYPES.map(t => [ t, () => typedArrayGet(scope, obj, prop, t, false) ])),
+       ...genericMemberGetBC
+     ])
+   ];

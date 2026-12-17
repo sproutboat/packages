@@ -3,6 +3,14 @@ From: sproutboat <noreply@sproutboat.com>
 Date: Thu, 17 Dec 2026 01:54:06 +0100
 Subject: [PATCH] render: restore pinned function-record layout at 1 MiB (P2)
 
+Porffor alpha 28 moved function records between each unit's data segments and created a per-app
+tree-shaken record before the app units. The sproutd fork template expects the P2 ABI: static data under
+1 MiB, all function records at 1 MiB, names at 2 MiB, zero data at 4 MiB, and an app-independent trap
+record for tree-shaken function values at `1 MiB + 65,536 * 8`. Restore that pinned layout and bounds
+check so every app's shared-prefix layout stays identical across the template and apps.
+
+Class: ours
+Pass: patchUnitLayout (P2 alpha-28 restore)
 ---
  compiler/render.js | 21 +++++++--------------
  1 file changed, 7 insertions(+), 14 deletions(-)

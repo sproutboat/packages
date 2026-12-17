@@ -3,6 +3,12 @@ From: sproutboat <noreply@sproutboat.com>
 Date: Wed, 16 Dec 2026 16:48:22 +0000
 Subject: [PATCH] alpha28: interpolate both inline C vars in icFreezeMega
 
+The other inline-C statement of the megamorphic-cache freeze (0014) assigned a bare `isStatic` in
+alpha 28's template syntax. Interpolate `isStatic` and `keyPtr` so the assignment reaches the JavaScript
+local and the static-data bound test sees its value.
+
+Class: ours
+Pass: patchIcMegaFreeze
 ---
  compiler/builtins/_internal_object.ts | 2 +-
  1 file changed, 1 insertion(+), 1 deletion(-)

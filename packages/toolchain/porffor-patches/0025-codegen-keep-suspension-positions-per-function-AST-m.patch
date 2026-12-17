@@ -4,6 +4,15 @@ Date: Thu, 17 Dec 2026 02:04:57 +0100
 Subject: [PATCH] codegen: keep suspension positions per function AST
  (module-local)
 
+Porffor alpha 28 records parser positions per module, but its `unwrittenIn` optimization kept one
+program-wide `suspendAt` list of every YieldExpression, AwaitExpression and for-await position. A
+position in another module could fall inside this function's identifier ranges and change whether a
+value is snapshotted, so the same function compiled differently depending on unrelated app modules.
+Collect suspension positions per function AST (cached in a WeakMap) and pass the scope to
+`unwrittenIn`; each module's code generation then depends only on its own AST.
+
+Class: ours
+Pass: patchModuleLocalSuspension
 ---
  compiler/codegen.js | 32 +++++++++++++++++++++++++-------
  1 file changed, 25 insertions(+), 7 deletions(-)

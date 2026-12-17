@@ -61,7 +61,9 @@ function cli(dir: string, args: string[]): CliRun {
     env: { ...process.env, CI: "1", SPROUTBOAT_NO_UPDATE_CHECK: "1" },
   });
   const stdout = run.stdout.toString().trim().split("\n");
-  const path = stdout.at(-1)?.trim();
+  const last = stdout.at(-1)?.trim() ?? "";
+  // The CLI's status line is `✓ emitted          <path>`; older builds printed the path alone.
+  const path = last.startsWith("✓ emitted") ? last.replace(/^✓ emitted\s+/, "") : last;
   return {
     ok: run.exitCode === 0 && path !== undefined && existsSync(path),
     path,

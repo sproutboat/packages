@@ -3,6 +3,13 @@ From: sproutboat <noreply@sproutboat.com>
 Date: Thu, 17 Dec 2026 02:10:16 +0100
 Subject: [PATCH] render: restore pointer thunk table for fork template
 
+Porffor alpha 28 emits `porf_thk` as a switch over dynamic-call thunk indices. The sproutd fork
+template splits the thunk table into shared and app tails and expects a pointer table (`porf_thk[]`)
+with slow and bad entries at the app's indices. Restore the pointer-table emission and direct
+`porf_thk[idx]` dispatch so the template can rewrite the table at worker init.
+
+Class: ours
+Pass: patchForkThunkTable
 ---
  compiler/render.js | 18 +++++++-----------
  1 file changed, 7 insertions(+), 11 deletions(-)
