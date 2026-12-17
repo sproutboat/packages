@@ -49,7 +49,7 @@ export function composeStandaloneA21(generated: string) {
 }
 
 /**
- * porf__main.c as a server's unit: no `main` (the shim has it) and `porf_data_init` reachable from
+ * porf_main.c as a server's unit: no `main` (the shim has it) and `porf_data_init` reachable from
  * the bridge (it is static). Idempotent; the CLI applies it to the compiler's output before building.
  */
 export function prepareMainUnit(file: string): void {

@@ -1,0 +1,106 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: sproutboat <noreply@sproutboat.com>
+Date: Sun, 15 Nov 2026 00:00:00 +0000
+Subject: [PATCH] codegen: shared dispatch functions belong to the asking unit,
+ named by method and arity (P8)
+
+A call or indexed read on a receiver of unknown type is routed through a small synthetic function,
+one per method and argument count, generated on first use into unit `main` as `#anonymous_1`
+(then `_1_`, `_1__`, ... in creation order). In the shared-template model that puts an app-created
+function into the common prefix: the first app to call `r.foo(x)` on an untyped `r` grows K by one
+and renames every later one, so no two apps agree on the runtime ABI. After this change the function
+belongs to the unit of the site that asked for it (one copy per unit) and is named after the method
+and argument count (`#shared_push_1`, `#shared_get`), so its symbol does not depend on creation
+order. Reads classUnit, so it follows P1.
+
+Class: ours
+Pass: patchSharedDispatchUnit (P8)
+---
+ compiler/codegen.js | 34 ++++++++++++++++++++++------------
+ 1 file changed, 22 insertions(+), 12 deletions(-)
+
+diff --git a/compiler/codegen.js b/compiler/codegen.js
+index 03d8e3e5685a71dafcd16e4cc4a1ca6d745164a7..d19f5b341eda584522733ae44eafa1fb2c3e4723 100644
+--- a/compiler/codegen.js
++++ b/compiler/codegen.js
+@@ -2393,7 +2393,7 @@ const generateCall = (scope, decl) => {
+         if (targetKnownType == null && calleeMember && !calleeMember.computed && !decl.optional && !inOptionalChain(calleeMember) && !decl._sharedDispatch && !globalThis.precompile &&
+           Object.keys(protoBC).length > 1 && !decl.arguments.some(x => x?.type === 'SpreadElement')) {
+           const params = decl.arguments.map((_, i) => 'a' + i);
+-          const func = sharedFunc(`((${[ 'r', ...params ].join(', ')}) => r.${protoName}(${params.join(', ')}))`);
++          const func = sharedFunc(`((${[ 'r', ...params ].join(', ')}) => r.${protoName}(${params.join(', ')}))`, scope, protoName + '_' + params.length);
+           return Call(func.index, [ targetTmp, ...generateArgs(scope, args).map(x => coerceValue(x, T.jsval)) ], func.retType);
+         }
+ 
+@@ -2680,13 +2680,17 @@ const inOptionalChain = node => {
+ 
+ // one function for a dispatch many sites would otherwise inline, whose own body takes the inline path
+ let sharedFuncs;
+-const sharedFunc = (src, strict = true) => {
+-  const cacheKey = strict ? src : '#sloppy:' + src;
++// sproutboat P8: shared dispatch functions belong to the asking unit, named by method and arity
++const sharedFunc = (src, scope, label, strict = true) => {
++  const unit = scope?.internal ? 'builtins' : scope?.unit ?? classUnit ?? 'main';
++  const cacheKey = unit + '\0' + (strict ? src : '#sloppy:' + src);
+   if (sharedFuncs.has(cacheKey)) return sharedFuncs.get(cacheKey);
+   const fn = semantic(parse(src)).body[0].expression;
+   fn.body._sharedDispatch = true;
+   fn.strict = strict;
+   fn._noClosureEnv = true;
++  fn.id = { type: 'Identifier', name: '#shared_' + label.replace(/[^A-Za-z0-9_]/g, c => '_' + c.charCodeAt(0).toString(16)) };
++  if (unit !== 'main') fn._unit = unit;
+   const [ func ] = generateFunc({}, fn, true);
+   func.generate();
+   sharedFuncs.set(cacheKey, func);
+@@ -3788,7 +3792,7 @@ const generateAssign = (scope, decl, valueUnused = false) => {
+     // unknown receivers outside loops share one dispatch
+     if (op === '=' && decl.left.computed && objectKnown == null && objectKnownValue !== null && (propertyKnown == null || propertyKnown === TYPES.number) &&
+       !scope.loops && !globalThis.precompile && !Prefs.d && !decl._sharedDispatch) {
+-      const func = sharedFunc('((o, k, v) => o[k] = v)', !!scope.strict);
++      const func = sharedFunc('((o, k, v) => o[k] = v)', scope, scope.strict ? 'set' : 'set_sloppy', !!scope.strict);
+       const res = Call(func.index, [ coerceValue(obj, T.jsval), coerceValue(prop, T.jsval), coerceValue(simpleValue, T.jsval) ], func.retType);
+       if (valueUnused) {
+         exprStmt(scope, res);
+@@ -5512,7 +5516,7 @@ const generateMember = (scope, decl, objValue = null) => {
+ 
+     const res = tmp(scope, T.jsval);
+     // arrays inline, the rest through one shared dispatch
+-    const shared = !globalThis.precompile && !Prefs.d && !decl._sharedDispatch ? sharedFunc('((o) => o.length)') : null;
++    const shared = !globalThis.precompile && !Prefs.d && !decl._sharedDispatch ? sharedFunc('((o) => o.length)', scope, 'length') : null;
+     emitIf(scope, Bin('==', T.i32, JvType(obj), Const(T.i32, TYPES.array)),
+       () => assign(scope, res, arrayLengthVal()),
+       () => shared ? assign(scope, res, Call(shared.index, [ coerceValue(obj, T.jsval) ], shared.retType))
+@@ -5532,12 +5536,18 @@ const generateMember = (scope, decl, objValue = null) => {
+       return res;
+     } ],
+     [ [ TYPES.string, TYPES.bytestring ], () => builtinCall(scope, '__Porffor_string_get', [ obj, prop ]) ],
+-    // unknown receivers inline only Uint8Array (Buffer), other typed arrays share one call
+-    ...(sharesTypedArrays(scope, known) ? [
+-      [ TYPES.uint8array, () => typedArrayGet(scope, obj, prop, TYPES.uint8array) ],
+-      [ TYPED_ARRAY_TYPES.filter(t => t !== TYPES.uint8array), () => builtinCall(scope, '__Porffor_typedArray_getIndex', [ obj, prop ]) ]
+-    ] : TYPED_ARRAY_TYPES.map(t => [ t, () => typedArrayGet(scope, obj, prop, t) ])),
+-    ...genericMemberGetBC
++    // unknown receivers share the rest
++    ...(known == null && !globalThis.precompile && !Prefs.d && !decl._sharedDispatch ? [ [ 'default', () => {
++      const func = sharedFunc('((o, k) => o[k])', scope, 'get');
++      return Call(func.index, [ obj, coerceValue(prop, T.jsval) ], func.retType);
++    } ] ] : [
++      // unknown receivers inline only Uint8Array (Buffer), other typed arrays share one call
++      ...(sharesTypedArrays(scope, known) ? [
++        [ TYPES.uint8array, () => typedArrayGet(scope, obj, prop, TYPES.uint8array) ],
++        [ TYPED_ARRAY_TYPES.filter(t => t !== TYPES.uint8array), () => builtinCall(scope, '__Porffor_typedArray_getIndex', [ obj, prop ]) ]
++      ] : TYPED_ARRAY_TYPES.map(t => [ t, () => typedArrayGet(scope, obj, prop, t) ])),
++      ...genericMemberGetBC
++    ])
+   ];
+ 
+   if (!decl.optional && objectKnownValue === null)
+@@ -5547,7 +5557,7 @@ const generateMember = (scope, decl, objValue = null) => {
+ 
+   // unknown receivers share one dispatch, loops keep array and string reads inline
+   if (decl.computed && known == null && (propertyKnown == null || propertyKnown === TYPES.number) && !globalThis.precompile && !Prefs.d && !decl._sharedDispatch) {
+-    const func = sharedFunc('((o, k) => o[k])');
++    const func = sharedFunc('((o, k) => o[k])', scope, 'get');
+     if (!scope.loops) return Call(func.index, [ obj, coerceValue(prop, T.jsval) ], func.retType);
+ 
+     const o = reuse(scope, coerceValue(obj, T.jsval)), k = reuse(scope, coerceValue(prop, T.jsval));

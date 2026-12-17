@@ -37,10 +37,10 @@ Upstream: not filed
  1 file changed, 63 insertions(+), 16 deletions(-)
 
 diff --git a/compiler/codegen.js b/compiler/codegen.js
-index 6f855bc8beaa3f42f4fa14242b84a8fa1dda3950..0ad90649cfa1f307affbe989c435be668520d6a7 100644
+index 14201535ded822b45db36a3025499d9341d50c39..414fbe3b9dae96e530ff4466c1cfe1291067fece 100644
 --- a/compiler/codegen.js
 +++ b/compiler/codegen.js
-@@ -1239,22 +1239,30 @@ const performOp = (scope, op, left, right, leftType, rightType, noBigint = false
+@@ -1251,22 +1251,30 @@ const performOp = (scope, op, left, right, leftType, rightType, noBigint = false
      const strish = ty => ty === TYPES.string || ty === TYPES.bytestring;
      const direct = (numish(knownLeft) && numish(knownRight)) || (strish(knownLeft) && strish(knownRight)) ||
        (knownLeft === TYPES.bigint && knownRight === TYPES.bigint);
@@ -86,7 +86,7 @@ index 6f855bc8beaa3f42f4fa14242b84a8fa1dda3950..0ad90649cfa1f307affbe989c435be66
    }
  
    const bigOp = bigintOps[op];
-@@ -1616,6 +1624,42 @@ const builtinCall = (scope, name, args, retType) => {
+@@ -1621,6 +1629,42 @@ const builtinCall = (scope, name, args, retType) => {
    return Call(f.index, args.map((arg, i) => coerceValue(arg, f.params[i]?.type ?? T.jsval)), retType ?? f.retType ?? T.jsval);
  };
  
@@ -129,8 +129,8 @@ index 6f855bc8beaa3f42f4fa14242b84a8fa1dda3950..0ad90649cfa1f307affbe989c435be66
  const assignmentOp = op => op.slice(0, -1) || '=';
  const logicalChecks = { '||': falsy, '&&': truthy, '??': nullish };
  
-@@ -2506,7 +2550,10 @@ const generateCall = (scope, decl) => {
-     const argv = userArgs.map(a => reuse(scope, generate(scope, a)));
+@@ -2513,7 +2557,10 @@ const generateCall = (scope, decl) => {
+     const argv = generateArgs(scope, userArgs);
      if (decl._new && f.constr === false) return internalThrow(scope, 'TypeError', `${unhackName(name)} is not a constructor`);
      const newTargetVal = decl._new ? materializeFunctionValue(scope, f, false) : null;
 -    return Call(f.index, buildDirectArgs(scope, decl, f, argv, newTargetVal, decl._thisArg ? reuse(scope, generate(scope, decl._thisArg)) : null), f.retType ?? T.jsval);

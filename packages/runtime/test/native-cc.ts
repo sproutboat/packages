@@ -95,11 +95,11 @@ try {
   const generated = join(workdir, "cc.generated.js");
   await writeFile(generated, wrapNativeFetchHandler(handler, core.replace(TRANSPORT_MARKER, broker)));
   const units = await renderStandaloneUnits({ generated, binary: join(workdir, "cc-native"), dir: workdir });
-  prepareMainUnit(join(units, "porf__main.c"));
+  prepareMainUnit(join(units, "porf_main.c"));
   const bridge = join(units, "porf_native_fetch_a22.c");
   await writeFile(bridge, bridgeSource);
   const sources = (await readdir(units)).filter((f) => f.endsWith(".c")).sort();
-  assert(sources.includes("porf_native_fetch_a22.c") && sources.includes("porf__main.c"), "units are missing");
+  assert(sources.includes("porf_native_fetch_a22.c") && sources.includes("porf_main.c"), "units are missing");
   const texts = await Promise.all([
     ...sources.map((f) => readFile(join(units, f), "utf8")),
     readFile(join(units, "porf.h"), "utf8"),
@@ -109,8 +109,8 @@ try {
   await writeFile(probe, PROBE);
 
   assert(
-    swift.has("p__main__23main"),
-    "porf.h no longer declares p__main__23main with PORF_CC: has the compiler dropped swiftcall (alpha 26)?",
+    swift.has("p_main__main"),
+    "porf.h no longer declares p_main__main with PORF_CC: has the compiler dropped swiftcall (alpha 28)?",
   );
   const hasMacro = texts[texts.length - 1].includes("#define PORF_CC __attribute__((swiftcall))");
   assert(hasMacro, "porf.h has no PORF_CC swiftcall definition: this test is written for Porffor alpha 23 or later");
@@ -134,11 +134,11 @@ try {
             (target.arm64 ? "" : " (and this target has no swiftcall)"),
         );
         if (ref.swift) swiftRefs++;
-        if (file === "porf_native_fetch_a22.c" && ref.kind === "call" && ref.name === "p__main__23main")
+        if (file === "porf_native_fetch_a22.c" && ref.kind === "call" && ref.name === "p_main__main")
           bridgeCallsMain = true;
       }
     }
-    assert(bridgeCallsMain, `${target.name}: the bridge no longer calls p__main__23main (or the IR scan missed it)`);
+    assert(bridgeCallsMain, `${target.name}: the bridge no longer calls p_main__main (or the IR scan missed it)`);
     if (target.arm64) assert(swiftRefs > 0, `${target.name}: no swiftcc anywhere: the scan is vacuous`);
     else assert.equal(swiftRefs, 0, `${target.name}: swiftcc on a target without it`);
     checked.push(target.name);

@@ -291,7 +291,7 @@ function materializeApp(entryDir: string, target: string, frozen: string, full: 
   cpSync(join(entryDir, "app"), target, { recursive: true, verbatimSymlinks: true });
   if (!full) return;
   for (const [compressed, plain] of [
-    ["c/porf__main.c.gz", "c/porf__main.c"],
+    ["c/porf_main.c.gz", "c/porf_main.c"],
     ["metadata.json.bin.gz", "metadata.json.bin"],
   ] as const) {
     const source = join(target, compressed);
@@ -540,10 +540,10 @@ function programSource(spec: ScanSpec, templateWorker: string): string {
 
 /** Packing needs only the first admitted app's full tree; for the rest it reads the entry and the metadata image, kept gzipped. */
 function thin(app: string): void {
-  for (const file of [join(app, "c/porf__main.c"), join(app, "metadata.json.bin")])
+  for (const file of [join(app, "c/porf_main.c"), join(app, "metadata.json.bin")])
     writeFileSync(`${file}.gz`, gzipSync(readFileSync(file), { level: 6 }));
   const keep = (name: string): boolean =>
-    name.startsWith("worker.js.") || name.startsWith("node_modules") || name === "porf__main.c.gz" || name === "porf.h";
+    name.startsWith("worker.js.") || name.startsWith("node_modules") || name === "porf_main.c.gz" || name === "porf.h";
   const doomed = [
     join(app, "metadata.json.bin"),
     join(app, "shared-prelude.js"),

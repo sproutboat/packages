@@ -1,0 +1,28 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: sproutboat <noreply@sproutboat.com>
+Date: Wed, 16 Dec 2026 16:48:22 +0000
+Subject: [PATCH] alpha28: interpolate both inline C vars in icFreezeMega
+
+The other inline-C statement of the megamorphic-cache freeze (0014) assigned a bare `isStatic` in
+alpha 28's template syntax. Interpolate `isStatic` and `keyPtr` so the assignment reaches the JavaScript
+local and the static-data bound test sees its value.
+
+Class: ours
+Pass: patchIcMegaFreeze
+---
+ compiler/builtins/_internal_object.ts | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/compiler/builtins/_internal_object.ts b/compiler/builtins/_internal_object.ts
+index daa9746c20f6e644c893ff23a9359abbb3938e31..0fa0f3bdec0a83a8b7174684bdc9a138f6b2c586 100644
+--- a/compiler/builtins/_internal_object.ts
++++ b/compiler/builtins/_internal_object.ts
+@@ -1428,7 +1428,7 @@ export const __Porffor_object_icFreezeMega = (): void => {
+       const p: i32 = icMega + n * 20;
+       const keyPtr: i32 = Porffor.IR.loadI32(p, 16);
+       let isStatic: i32 = 0;
+-      Porffor.c`isStatic = (u32)${keyPtr} < porf_static_end;`;
++      Porffor.c`${isStatic} = (u32)${keyPtr} < porf_static_end;`;
+       if (isStatic == 0) Porffor.IR.fill(p, 0, 20);
+     }
+   }

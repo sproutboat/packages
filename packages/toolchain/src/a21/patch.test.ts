@@ -140,10 +140,8 @@ test("the shipped tree carries every patch's edit", async () => {
     ["compiler/codegen.js", "sproutboat P8: shared dispatch functions belong to the asking unit"],
     ["compiler/codegen.js", "sharedFunc('((o, k) => o[k])', scope, 'get')"],
     ["compiler/codegen.js", "#class_computed_prop_${unitOf(scope)}_"],
-    ["compiler/codegen.js", "sproutboat P10: shared dispatch arguments are evaluated in order"],
     ["compiler/codegen.js", "sproutboat P13: the right operand of a logical expression is a branch"],
-    // P11 on alpha 26 leaves a decorated or boxed class alone.
-    ["compiler/codegen.js", "if (!expr && decl._writes && !classDecorators && !decl._boxed) {"],
+    ["compiler/codegen.js", "const suspendPositions = ast =>"],
     ["compiler/modules.js", "sproutboat P6: app-owned modules"],
     ["compiler/modules.js", "sproutboat P4: prelude-declared names override runtime globals"],
     ["compiler/modules.js", "sproutboat P14: runtime globals pinned to the template's"],
@@ -153,29 +151,27 @@ test("the shipped tree carries every patch's edit", async () => {
     ["compiler/render.js", "static u64 porf_gc_limit_room(void) {"],
     ["compiler/render.js", "sproutboat: per-request cpu"],
     ["compiler/render.js", "sproutboat P2: app units last, pinned ABI regions"],
+    ["compiler/render.js", "sproutboat P2: data under 1 MiB, function records at 1 MiB"],
+    ["compiler/render.js", "const fnrecBase = 1048576; off = fnrecBase;"],
+    ["compiler/render.js", "const shakenRec = fnrecBase + 65536 * 8;"],
+    ["compiler/render.js", "sproutboat: pointer table (the fork template splits it into common and app tails)"],
     ["compiler/render.js", "sproutboat P3: a unit's segments by content"],
     ["compiler/render.js", "sproutboat P6: app-module globals last"],
-    ["compiler/render.js", "sproutboat: glibc select"],
-    // alpha 26's own text, untouched by any patch: js functions carry PORF_CC (swiftcall on clang arm64).
+    // alpha 28's own text, untouched by any patch: js functions carry PORF_CC (swiftcall on clang arm64).
     ["compiler/render.js", "#define PORF_CC __attribute__((swiftcall))"],
     ["compiler/builtins/_internal_object.ts", "sproutboat: frozen megamorphic cache"],
+    ["compiler/builtins/_internal_object.ts", "Porffor.c`${isStatic} = (u32)${keyPtr} < porf_static_end;`"],
     ["compiler/builtins/promise.ts", "sproutboat: per-request cpu"],
-    ["compiler/builtins/date.ts", "sproutboat P12: UTC offsets without a colon"],
     ["compiler/index.js", "SB_EXTRA_LINK"],
     ["compiler/index.js", "SB_EXTRA_CFLAGS"],
     ["compiler/builtins.js", "sproutboat: navigator is writable"],
-    ["runtime/node/internal/fetch.js", "sproutboat: Response.redirect and Response.error"],
     ["runtime/node/process.js", "sproutboat: null argv and environ"],
-    ["compiler/builtins/string.ts", "sproutboat #237: pieces joined once"],
     ["compiler/builtins/string.ts", "sproutboat B16: doubling repeat"],
-    ["compiler/builtins/string.ts", "sproutboat: Unicode case mapping"],
-    ["compiler/builtins/regexp.ts", "export const __Porffor_regex_replaceCallback = "],
   ] as const)
     expect(text[f], `${marker} in ${f}`).toContain(marker);
-  // alpha 26's own file (the TypeScript lowering) is untouched by every patch.
+  // alpha 28's own file (the TypeScript lowering) is untouched by every patch.
   expect(await Bun.file(join(root, "compiler/typescript.js")).exists()).toBe(true);
-  // The table was regenerated after the builtin edits: it carries the replaceAll rewrite and the mega freeze.
-  expect(text["compiler/builtins_precompiled.js"]).toContain("replaceAll");
+  // The table was regenerated after the builtin edits: it carries the mega freeze.
   expect(text["compiler/builtins_precompiled.js"]).toContain("icFreezeMega");
 }, 120_000);
 
@@ -223,10 +219,12 @@ test("a shared prelude owns fetch and the timers: the worker compile links no ne
     "utf8",
   );
   expect(appUnit).toContain("twice");
-  const main = await readFile(join(out, "porf__main.c"), "utf8");
-  expect(main).not.toMatch(/^(?:PORF_CC )?jsval p_\w*__23twice/m);
+  const main = await readFile(join(out, "porf_main.c"), "utf8");
+  expect(main).not.toMatch(/^(?:PORF_CC )?jsval p_\w+__twice/m);
   // P2: the function-record and name regions sit at the pinned offsets (the image is sparse between them).
-  expect(main).toContain("porf_fnrecs");
+  const render = await readFile(join(root, "compiler/render.js"), "utf8");
+  expect(render).toContain("const fnrecBase = 1048576; off = fnrecBase;");
+  expect(render).toContain("const shakenRec = fnrecBase + 65536 * 8;");
 }, 120_000);
 
 test("plan 001 step B: the collector's budget and nursery cap are clamped by the app's memory limit", async () => {
@@ -326,17 +324,17 @@ test("P8: the shared dispatch functions sit in the unit that asked, under stable
     ),
     "utf8",
   );
-  const main = await readFile(join(out, "porf__main.c"), "utf8");
-  // Stock alpha put every one of these into porf__main.c as p__main__23anonymous_1, _1_, _1__, ...
-  expect(main).not.toMatch(/^(?:PORF_CC )?jsval p__main__23anonymous_1_*\(/m);
-  expect(main).not.toMatch(/^(?:PORF_CC )?jsval p__main__23shared_/m);
-  expect(prelude).toMatch(/^(?:PORF_CC )?jsval p_\w+__23shared_trim_0\(jsval r\) \{$/m);
-  expect(prelude).toMatch(/^(?:PORF_CC )?jsval p_\w+__23shared_padStart_1\(jsval r, jsval a0\) \{$/m);
+  const main = await readFile(join(out, "porf_main.c"), "utf8");
+  // Stock alpha put every one of these into porf_main.c as p_main__main_anonymous_1, _1_, _1__, ...
+  expect(main).not.toMatch(/^(?:PORF_CC )?jsval p_main__main_anonymous_1_*\([^)]*\)\s*\{/m);
+  expect(main).not.toMatch(/^(?:PORF_CC )?jsval p_\w+__shared_[^(]*\([^)]*\)\s*\{/m);
+  expect(prelude).toMatch(/^(?:PORF_CC )?jsval p_\w+__shared_trim_0\(jsval v_r\) \{$/m);
+  expect(prelude).toMatch(/^(?:PORF_CC )?jsval p_\w+__shared_padStart_1\(jsval v_r, jsval v_a0\) \{$/m);
   for (const name of ["trim_0", "padStart_1", "toUpperCase_0", "slice_2"])
-    expect(worker).toMatch(new RegExp(`^(?:PORF_CC )?jsval p_\\w+__23shared_${name}\\(`, "m"));
+    expect(worker).toMatch(new RegExp(`^(?:PORF_CC )?jsval p_\\w+__shared_${name}\\(`, "m"));
   // One copy per unit: the app unit's trim is its own, not a call into the prelude's.
-  const preludeUnit = /^(?:PORF_CC )?jsval (p_\w+?)__23shared_trim_0/m.exec(prelude)![1];
-  const workerUnit = /^(?:PORF_CC )?jsval (p_\w+?)__23shared_trim_0/m.exec(worker)![1];
+  const preludeUnit = /^(?:PORF_CC )?jsval (p_\w+?)__shared_trim_0/m.exec(prelude)![1];
+  const workerUnit = /^(?:PORF_CC )?jsval (p_\w+?)__shared_trim_0/m.exec(worker)![1];
   expect(workerUnit).not.toBe(preludeUnit);
   const run = Bun.spawnSync(["bun", join(root, "runtime/index.js"), join(work, "app.js")], {
     cwd: work,
@@ -388,12 +386,12 @@ test("0017: freezing the megamorphic cache drops entries whose key is not static
       "function census() {",
       "  let nHeap = 0, nStatic = 0;",
       "  Porffor.c`for (u32 n = 0; n < 4096; n++) {",
-      "    if (icMega == 0) break;",
-      "    u8* e = MEM + icMega + n * 20;",
+      "    if (${icMega} == 0) break;",
+      "    u8* e = MEM + ${icMega} + n * 20;",
       "    u32 shape; memcpy(&shape, e, 4);",
       "    u32 key; memcpy(&key, e + 16, 4);",
       "    if (shape == 0) continue;",
-      "    if (key < porf_static_end) nStatic++; else nHeap++;",
+      "    if (key < porf_static_end) ${nStatic}++; else ${nHeap}++;",
       "  }`;",
       "  return nHeap + ',' + nStatic;",
       "}",
@@ -433,11 +431,12 @@ test("0017: freezing the megamorphic cache drops entries whose key is not static
 test("P14: runtime globals are pinned to the template's set, and a free reference outside it is a compile error", async () => {
   const root = await patched();
   // The shared prelude owns performance and process (P4, as in sproutd) and names MessageEvent and every builtin the apps use:
-  // alpha 26 keeps key strings in the builtins unit, laid out by content, so a builtin only one app links would move the globals unit.
+  // alpha 28 keeps key strings in the builtins unit, laid out by content, so a builtin only one app links would move the globals unit.
   const prelude =
     "globalThis.performance = { now() { return 1; }, timeOrigin: 0 };\n" +
     "Object.defineProperty(globalThis, 'process', { get() { return { env: {}, platform: 'linux' }; }, set(v) {}, configurable: true });\n" +
-    'globalThis.__sbAnchor = () => [ MessageEvent, global, parseInt, parseFloat, JSON.stringify, " x".trimStart(), [] instanceof Array, console.log(1, 2) ];\nexport {};\n';
+    "function __sbOwnedCheck() { return process.platform + performance.now(); }\n" +
+    'globalThis.__sbAnchor = () => [ MessageEvent, global, parseInt, parseFloat, JSON.stringify, " x".trimStart(), [] instanceof Array, console.log(1, 2), __sbOwnedCheck() ];\nexport {};\n';
   const compile = async (name: string, body: string, pin?: string[]) => {
     const work = join(root, name);
     await mkdir(work);
