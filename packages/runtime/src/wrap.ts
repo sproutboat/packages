@@ -394,22 +394,61 @@ export function neutraliseExportsDetailed(source: string): { code: string; alias
   return code === null ? null : { code, aliases };
 }
 
-function neutraliseExportsText(source: string, aliasOut: Record<string, string>): string | null {
-  // `export default class Name extends WorkerEntrypoint {`: the class is the handler.
-  if (/^[^\S\n]*export\s+default\s+class\b/m.test(source)) {
-    return source
-      .replace(/^([^\S\n]*)export\s+default\s+class\b/m, "$1const __sbHandlers = class")
-      .replace(/^export\s+(async\s+function|function|class|const|let|var)\b/gm, "$1");
+function replaceSpan(source: string, start: number, end: number, replacement: string): string {
+  return source.slice(0, start) + replacement + source.slice(end);
+}
+
+type Edit = { start: number; end: number; replacement: string };
+
+function applyEdits(source: string, edits: Edit[]): string {
+  let out = source;
+  for (const edit of [...edits].sort((a, b) => b.start - a.start)) {
+    out = replaceSpan(out, edit.start, edit.end, edit.replacement);
   }
-  if (/\bexport\s+default\s*\{/.test(source)) {
-    return source
-      .replace(/^([^\S\n]*)export\s+default\s*/m, "$1const __sbHandlers = ")
-      .replace(/^export\s+(async\s+function|function|class|const|let|var)\b/gm, "$1");
+  return out;
+}
+
+const EXPORT_DECLARATION = /^export\s+(async\s+function|function|class|const|let|var)\b/gm;
+
+function exportDeclarationEdits(masked: string): Edit[] {
+  const edits: Edit[] = [];
+  for (const match of masked.matchAll(EXPORT_DECLARATION)) {
+    const keywordStart = match.index + match[0].length - match[1].length;
+    edits.push({ start: match.index, end: keywordStart, replacement: "" });
+  }
+  return edits;
+}
+
+function neutraliseExportsText(source: string, aliasOut: Record<string, string>): string | null {
+  const masked = maskNonCode(source);
+  // `export default class Name extends WorkerEntrypoint {`: the class is the handler.
+  const classExport = /^([^\S\n]*)export\s+default\s+class\b/m.exec(masked);
+  if (classExport !== null) {
+    return applyEdits(source, [
+      {
+        start: classExport.index,
+        end: classExport.index + classExport[0].length,
+        replacement: `${classExport[1]}const __sbHandlers = class`,
+      },
+      ...exportDeclarationEdits(masked),
+    ]);
+  }
+  const objectExport = /\bexport\s+default\s*(?=\{)/.exec(masked);
+  if (objectExport !== null) {
+    return applyEdits(source, [
+      {
+        start: objectExport.index,
+        end: objectExport.index + objectExport[0].length,
+        replacement: "const __sbHandlers = ",
+      },
+      ...exportDeclarationEdits(masked),
+    ]);
   }
   // Not anchored to a line: a minified bundle is one line. Bundlers emit exactly one such block, at the end.
-  const blocks = [...source.matchAll(/export\s*\{([^}]*)\}\s*;?/g)];
-  const block = blocks[blocks.length - 1];
-  if (block === undefined) return null;
+  const blockPattern = /export\s*\{([^}]*)\}\s*;?/g;
+  let block: RegExpExecArray | null = null;
+  for (let match = blockPattern.exec(masked); match !== null; match = blockPattern.exec(masked)) block = match;
+  if (block === null) return null;
   let handler: string | null = null;
   for (const entry of block[1]
     .split(",")
@@ -428,7 +467,7 @@ function neutraliseExportsText(source: string, aliasOut: Record<string, string>)
   const table = names.length
     ? `\nconst __sbExports = { ${names.map((n) => `${JSON.stringify(n)}: ${aliasOut[n]}`).join(", ")} };`
     : "";
-  return source.replace(block[0], () => `const __sbHandlers = ${handler};${table}`);
+  return replaceSpan(source, block.index, block.index + block[0].length, `const __sbHandlers = ${handler};${table}`);
 }
 
 /**

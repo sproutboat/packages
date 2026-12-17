@@ -153,6 +153,136 @@ test("a bundle with no renamed export compiles to the text it always did", () =>
   expect(out).toBe("class Counter{}\nconst __sbHandlers = x;");
 });
 
+test("the issue example with export default { in a string still rewrites the trailing export block", () => {
+  const source = [
+    'const msg = "write export default { fetch } in your entry";',
+    "const h = { fetch() { return new Response(msg); } };",
+    "export { h as default };",
+  ].join("\n");
+  const out = neutraliseExports(source)!;
+  expect(out).toContain("const __sbHandlers = h;");
+  expect(out).not.toContain("export { h as default }");
+  expect(() => new Function(out)).not.toThrow();
+  const wrapped = wrapNativeFetchHandler(source, "// prelude\n");
+  expect(wrapped).toContain("const __sbHandlers = h;");
+  expect(wrapped).not.toContain("export { h as default }");
+});
+
+test("export default { in strings of each form does not hide the trailing export block", () => {
+  const declarations = [
+    'const msg = "write export default { fetch } in your entry";',
+    "const msg = 'write export default { fetch } in your entry';",
+    "const msg = `write\n  export default { fetch } in your entry`;",
+  ];
+  for (const decl of declarations) {
+    const source = `${decl}\nconst h = { fetch() { return new Response(msg); } };\nexport { h as default };`;
+    const out = neutraliseExports(source)!;
+    expect(out.startsWith(decl), decl).toBe(true);
+    expect(out).toContain("const __sbHandlers = h;");
+    expect(() => new Function(out)).not.toThrow();
+  }
+});
+
+test("export default { in line and block comments does not hide the trailing export block", () => {
+  const comments = [
+    "// write export default { fetch } in your entry",
+    "/*\nexport default { fetch } in your entry\n*/",
+  ];
+  for (const comment of comments) {
+    const source = `${comment}\nconst h = { fetch() { return new Response("ok"); } };\nexport { h as default };`;
+    const out = neutraliseExports(source)!;
+    expect(out.startsWith(comment), comment).toBe(true);
+    expect(out).toContain("const __sbHandlers = h;");
+    expect(() => new Function(out)).not.toThrow();
+  }
+});
+
+test("a real export default { fetch } is still rewritten as before", () => {
+  const source = [
+    "export function helper() { return 1; }",
+    "export default { fetch() { return new Response(String(helper())); } };",
+  ].join("\n");
+  expect(neutraliseExports(source)).toBe(
+    [
+      "function helper() { return 1; }",
+      "const __sbHandlers = { fetch() { return new Response(String(helper())); } };",
+    ].join("\n"),
+  );
+});
+
+test("export declarations inside a template literal keep their text and the handler is still found", () => {
+  const source = [
+    "const doc = `",
+    "  export function hello() {}",
+    "  `;",
+    "export default { fetch() { return new Response(doc) } }",
+  ].join("\n");
+  const out = neutraliseExports(source)!;
+  expect(out).toBe(
+    [
+      "const doc = `",
+      "  export function hello() {}",
+      "  `;",
+      "const __sbHandlers = { fetch() { return new Response(doc) } }",
+    ].join("\n"),
+  );
+  const wrapped = wrapNativeFetchHandler(source, "// prelude\n");
+  expect(wrapped).toContain("const doc = `\n  export function hello() {}\n  `;");
+  expect(wrapped).toContain("const __sbHandlers = { fetch() { return new Response(doc) } }");
+});
+
+test("export declarations inside a block comment keep their text and the handler is still found", () => {
+  const comment = "/*\nexport function hello() {}\nexport const x = 1;\n*/";
+  const source = `${comment}\nexport default { fetch() { return new Response("ok") } }`;
+  const out = neutraliseExports(source)!;
+  expect(out).toBe(`${comment}\nconst __sbHandlers = { fetch() { return new Response("ok") } }`);
+  const wrapped = wrapNativeFetchHandler(source, "// prelude\n");
+  expect(wrapped).toContain(comment);
+});
+
+test("export default class inside a template literal or block comment is not treated as the handler", () => {
+  for (const text of [
+    "const doc = `\nexport default class Fake {}\n`;",
+    '/*\nexport default class Fake {}\n*/\nconst doc = "ok";',
+  ]) {
+    const source = `${text}\nconst h = { fetch() { return new Response(doc); } };\nexport { h as default };`;
+    const out = neutraliseExports(source)!;
+    expect(out.startsWith(text), text).toBe(true);
+    expect(out).toContain("const __sbHandlers = h;");
+    expect(out).not.toContain("const __sbHandlers = class");
+  }
+});
+
+test("real export declarations are still rewritten as before", () => {
+  const objectSource = [
+    "export async function a() {}",
+    "export function b() {}",
+    "export class C {}",
+    "export const d = 1;",
+    "export let e = 2;",
+    "export var f = 3;",
+    "export default { fetch() { return new Response() } };",
+  ].join("\n");
+  expect(neutraliseExports(objectSource)).toBe(
+    [
+      "async function a() {}",
+      "function b() {}",
+      "class C {}",
+      "const d = 1;",
+      "let e = 2;",
+      "var f = 3;",
+      "const __sbHandlers = { fetch() { return new Response() } };",
+    ].join("\n"),
+  );
+  const classSource = [
+    "export class Counter {}",
+    "export default class App extends WorkerEntrypoint { fetch() {} }",
+  ].join("\n");
+  expect(neutraliseExports(classSource)).toBe(
+    ["class Counter {}", "const __sbHandlers = class App extends WorkerEntrypoint { fetch() {} }"].join("\n"),
+  );
+});
+
 // Doc 081. Messages below were read from workerd 2026-12-01 (wrangler mode, one module `index.js`, nodejs_compat on).
 type FakeGlobals = {
   env?: object;
