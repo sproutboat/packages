@@ -34,18 +34,19 @@
       "0023-alpha28-interpolate-inline-C-variables-in-icFreezeMe.patch",
       "0024-builtins-regenerate-compiler-builtins_precompiled.js.patch",
       "0025-alpha28-interpolate-both-inline-C-vars-in-icFreezeMe.patch",
-      "0026-builtins-regenerate-compiler-builtins_precompiled.js.patch"
+      "0026-builtins-regenerate-compiler-builtins_precompiled.js.patch",
+      "0027-render-restore-pinned-function-record-layout-at-1-Mi.patch"
     ],
-    "sha256": "c930b9fb67d164dd8917a9cc1526aeebcd22c3b9ec731e343c27c0be7af8e614"
+    "sha256": "9e0f798121aa8e9c517c34db2331a340f473c2a1ae8788d7b42138ef378c8949"
   },
   "tar": {
-    "sha256": "2c685313f3d6d60523d8370ea64cc429146d75f6944eeb12add06107a285c928",
+    "sha256": "213c84133db6cd3651ffd76b882338325c79cc30789cb6eb213bbc85be5d8492",
     "bytes": 6363136
   },
   "tarball": {
     "file": "porffor-patched.tar.gz",
-    "sha256": "78023dfe42e0730dd3b55f30e5070cf9cc67f654d147f36102bb9770a77a5fd9",
-    "bytes": 1611437,
+    "sha256": "3e9de64e2c4af3bf6bef1cbce89052c57294e6f56a68eb6741e694b4f74bcd42",
+    "bytes": 1611370,
     "compressor": "bun 1.4.4 gzipSync level 9"
   }
 }
