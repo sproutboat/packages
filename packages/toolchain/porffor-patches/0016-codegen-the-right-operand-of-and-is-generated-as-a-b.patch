@@ -18,12 +18,12 @@ Upstream: https://github.com/CanadaHonk/porffor/issues/456
  1 file changed, 3 insertions(+)
 
 diff --git a/compiler/codegen.js b/compiler/codegen.js
-index bf0c701df9615245c5450cc86004f00d1d4c7cc9..0787f7e12caaebbbb0b8c83254b987635134d5ee 100644
+index 5894f7c36e0876749a2810f6c5651ad15f560363..0ce681e12513bf2212791447a9ca52890aa94405 100644
 --- a/compiler/codegen.js
 +++ b/compiler/codegen.js
-@@ -1617,8 +1617,11 @@ const generateLogicExp = (scope, decl, valueUnused = false) => {
-   const check = logicalChecks[decl.operator];
-   const res = tmp(scope, T.jsval, coerceValue(generate(scope, decl.left), T.jsval));
+@@ -1630,8 +1630,11 @@ const generateLogicExp = (scope, decl, valueUnused = false) => {
+   // the right may not run
+   inferBranchStart(scope);
    emitIf(scope, check(scope, res, getNodeType(scope, decl.left)), () => {
 +    // sproutboat P13: the right operand of a logical expression is a branch
 +    inferBranchStart(scope);
@@ -31,5 +31,5 @@ index bf0c701df9615245c5450cc86004f00d1d4c7cc9..0787f7e12caaebbbb0b8c83254b98763
        else assign(scope, res, coerceValue(generate(scope, decl.right), T.jsval));
 +    inferBranchEnd(scope);
    });
+   inferBranchEnd(scope);
    return res;
- };

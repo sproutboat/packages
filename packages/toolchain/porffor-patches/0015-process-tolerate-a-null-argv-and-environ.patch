@@ -15,22 +15,22 @@ Pass: patchProcessNullTables
  1 file changed, 2 insertions(+), 2 deletions(-)
 
 diff --git a/runtime/node/process.js b/runtime/node/process.js
-index 6443180f1abf6e5ad945d2f6e9f4b1cbc9821ebf..cfb2d1661c8dd688570f11591a92a183b1e88ee3 100644
+index 4e1acf0e39c2c7f848ad8a9c50f49364fb252c5b..8cd7ae69bc7ab064ba4e992f5a225ef6eb5217c6 100644
 --- a/runtime/node/process.js
 +++ b/runtime/node/process.js
-@@ -27,13 +27,13 @@ export const windowSize = fd => {
+@@ -31,13 +31,13 @@ export const windowSize = fd => {
  // argv and environ entries, undefined past their end
  const argAt = i => {
    let out;
--  Porffor.c`out = porf_argv[(i32)porf_jv_val(i)] ? porf_node_cstr(porf_argv[(i32)porf_jv_val(i)]) : JV_UNDEFINED;`;
-+  Porffor.c`out = porf_argv && porf_argv[(i32)porf_jv_val(i)] ? porf_node_cstr(porf_argv[(i32)porf_jv_val(i)]) : JV_UNDEFINED;`; // sproutboat: null argv and environ
+-  Porffor.c`${out} = porf_argv[(i32)porf_jv_val(${i})] ? porf_node_cstr(porf_argv[(i32)porf_jv_val(${i})]) : JV_UNDEFINED;`;
++  Porffor.c`${out} = porf_argv && porf_argv[(i32)porf_jv_val(${i})] ? porf_node_cstr(porf_argv[(i32)porf_jv_val(${i})]) : JV_UNDEFINED;`; // sproutboat: null argv and environ
    return out;
  };
  
  const envAt = i => {
    let out;
--  Porffor.c`out = environ[(i32)porf_jv_val(i)] ? porf_node_cstr(environ[(i32)porf_jv_val(i)]) : JV_UNDEFINED;`;
-+  Porffor.c`out = environ && environ[(i32)porf_jv_val(i)] ? porf_node_cstr(environ[(i32)porf_jv_val(i)]) : JV_UNDEFINED;`;
+-  Porffor.c`${out} = environ[(i32)porf_jv_val(${i})] ? porf_node_cstr(environ[(i32)porf_jv_val(${i})]) : JV_UNDEFINED;`;
++  Porffor.c`${out} = environ && environ[(i32)porf_jv_val(${i})] ? porf_node_cstr(environ[(i32)porf_jv_val(${i})]) : JV_UNDEFINED;`;
    return out;
  };
  

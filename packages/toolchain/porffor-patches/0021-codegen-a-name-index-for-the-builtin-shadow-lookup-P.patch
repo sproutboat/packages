@@ -25,10 +25,10 @@ Upstream: not filed
  1 file changed, 4 insertions(+), 3 deletions(-)
 
 diff --git a/compiler/codegen.js b/compiler/codegen.js
-index 7780bc87467cb28f1eedf5968205aa8d3bbcb4fb..97d9a9b9dad4e624b9192ff29442b9352e2cd921 100644
+index c33977e0c508b9bd2fc96424cd70477d459174b8..8e744ec832fd12795e3cd73aae1dc0b8fdc01515 100644
 --- a/compiler/codegen.js
 +++ b/compiler/codegen.js
-@@ -6398,7 +6398,7 @@ const resolveNamedFunction = (scope, name) => {
+@@ -6542,7 +6542,7 @@ const resolveNamedFunction = (scope, name) => {
  };
  
  // a user top-level function of the same name replaces the builtin prototype method (eg from the Intl polyfill)
@@ -37,7 +37,7 @@ index 7780bc87467cb28f1eedf5968205aa8d3bbcb4fb..97d9a9b9dad4e624b9192ff29442b935
  
  const builtinFuncByName = name => {
    const normal = funcByName(name);
-@@ -6628,6 +6628,7 @@ const generateFunc = (scope, decl, forceNoExpr = false) => {
+@@ -6773,6 +6773,7 @@ const generateFunc = (scope, decl, forceNoExpr = false) => {
    if (func.topLevel && !decl._module) topLevelFunc = func;
    funcs.push(func);
    funcsByIndex[func.index] = func;
@@ -45,7 +45,7 @@ index 7780bc87467cb28f1eedf5968205aa8d3bbcb4fb..97d9a9b9dad4e624b9192ff29442b935
  
    if (typedInput && decl.returnType) {
      // unwrap Promise<T> for async functions
-@@ -6884,13 +6885,13 @@ const inferDirectCallParamTypes = root => {
+@@ -7029,12 +7030,12 @@ const inferDirectCallParamTypes = root => {
    }
  };
  
@@ -55,7 +55,6 @@ index 7780bc87467cb28f1eedf5968205aa8d3bbcb4fb..97d9a9b9dad4e624b9192ff29442b935
  export default (program, opts = {}) => {
    const entryName = opts.entryName ?? '#main';
    globals = Object.create(null);
-   globals['#ind'] = 0;
 -  funcs = []; funcsByIndex = [];
 +  funcs = []; funcsByIndex = []; userFuncsByName = new Map();
    funcIndex = Object.create(null);

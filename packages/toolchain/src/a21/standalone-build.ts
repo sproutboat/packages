@@ -22,7 +22,7 @@ export function standaloneShimSource(): string {
 }
 
 export type StandaloneBuildInput = {
-  /** The compiler's split output (`porffor c ENTRY -o DIR`): porf.h, porf__main.c, the units. */
+  /** The compiler's split output (`porffor c ENTRY -o DIR`): porf.h, porf_main.c, the units. */
   unitsDir: string;
   outPath: string;
   /** C and C++ compilers, as argv prefixes (`["zig", "cc", "-target", triple]` or `["cc"]`). */
@@ -69,7 +69,7 @@ async function run(argv: string[], cwd?: string): Promise<void> {
   ]);
   if (code !== 0)
     throw new Error(
-      `${argv.slice(0, 2).join(" ")} failed (${code}):\n${(err || out).trim().split("\n").slice(-20).join("\n")}`,
+      `${argv.slice(0, 2).join(" ")} failed (${code}):\n${(err || out).trim().split("\n").slice(-1000).join("\n")}`,
     );
 }
 
@@ -114,7 +114,7 @@ export async function buildStandaloneA21(input: StandaloneBuildInput): Promise<v
   const log = input.log ?? (() => {});
   const O = `-O${input.optimize ?? 3}`;
   const units = resolve(input.unitsDir);
-  prepareMainUnit(join(units, "porf__main.c"));
+  prepareMainUnit(join(units, existsSync(join(units, "porf_main.c")) ? "porf_main.c" : "porf_main.c"));
 
   // -ffp-contract=off as the alpha 19 chain's patchCompilerArgs (#235): no fused multiply-add, so a
   // double computed in C matches the engine's.

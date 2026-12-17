@@ -223,7 +223,7 @@ test("a shared prelude owns fetch and the timers: the worker compile links no ne
     "utf8",
   );
   expect(appUnit).toContain("twice");
-  const main = await readFile(join(out, "porf__main.c"), "utf8");
+  const main = await readFile(join(out, "porf_main.c"), "utf8");
   expect(main).not.toMatch(/^(?:PORF_CC )?jsval p_\w*__23twice/m);
   // P2: the function-record and name regions sit at the pinned offsets (the image is sparse between them).
   expect(main).toContain("porf_fnrecs");
@@ -326,8 +326,8 @@ test("P8: the shared dispatch functions sit in the unit that asked, under stable
     ),
     "utf8",
   );
-  const main = await readFile(join(out, "porf__main.c"), "utf8");
-  // Stock alpha put every one of these into porf__main.c as p__main__23anonymous_1, _1_, _1__, ...
+  const main = await readFile(join(out, "porf_main.c"), "utf8");
+  // Stock alpha put every one of these into porf_main.c as p__main__23anonymous_1, _1_, _1__, ...
   expect(main).not.toMatch(/^(?:PORF_CC )?jsval p__main__23anonymous_1_*\(/m);
   expect(main).not.toMatch(/^(?:PORF_CC )?jsval p__main__23shared_/m);
   expect(prelude).toMatch(/^(?:PORF_CC )?jsval p_\w+__23shared_trim_0\(jsval r\) \{$/m);

@@ -29,7 +29,7 @@ function __sbBuildRequest(method, url, headersBlob, body) {
 // oxlint-disable-next-line no-unused-vars -- read inside the RawC block, not by JS.
 function __sbCompleteNative(pending, status, head, body, kind) {
   // oxlint-disable-next-line no-unused-expressions -- inline C.
-  Porffor.c`sb_response_complete_js(SB_NUM(pending), SB_NUM(status), head, body, SB_NUM(kind));`;
+  Porffor.c`sb_response_complete_js(SB_NUM(${pending}), SB_NUM(${status}), ${head}, ${body}, SB_NUM(${kind}));`;
 }
 // head: the response headers as the flat [name, value, ...] list (the bridge reads it in place, drops
 // x-sb-raw-body and the hop-by-hop names, and treats a string body as Latin-1 bytes when x-sb-raw-body
@@ -103,14 +103,14 @@ function __sbDispatch(pending, method, url, headersBlob, body) {
 function __sbRegisterNative(dispatch, fire, drain, warm) {
   // oxlint-disable-next-line no-unused-expressions -- inline C.
   Porffor.c`
-sb_dispatch_fn = dispatch;
-sb_fire_timer_fn = fire;
-sb_drain_fn = drain;
-sb_warm_fn = warm;
-porf_gc_native_root_add(dispatch.val, dispatch.type);
-porf_gc_native_root_add(fire.val, fire.type);
-porf_gc_native_root_add(drain.val, drain.type);
-porf_gc_native_root_add(warm.val, warm.type);`;
+sb_dispatch_fn = ${dispatch};
+sb_fire_timer_fn = ${fire};
+sb_drain_fn = ${drain};
+sb_warm_fn = ${warm};
+porf_gc_native_root_add(${dispatch}.val, ${dispatch}.type);
+porf_gc_native_root_add(${fire}.val, ${fire}.type);
+porf_gc_native_root_add(${drain}.val, ${drain}.type);
+porf_gc_native_root_add(${warm}.val, ${warm}.type);`;
 }
 // The template's warm-up (M6 causes 2 and 3): the fork template runs a few requests through the shim's own path before it seals,
 // so the prelude's inline-cache slots and object shapes are filled once and shared by every worker instead of copied into each on its

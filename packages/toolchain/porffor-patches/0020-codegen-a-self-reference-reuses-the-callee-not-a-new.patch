@@ -27,10 +27,10 @@ Upstream: not filed
  1 file changed, 20 insertions(+), 6 deletions(-)
 
 diff --git a/compiler/codegen.js b/compiler/codegen.js
-index 0ad90649cfa1f307affbe989c435be668520d6a7..07e655a02502312fae4f92535e53598338f75f5e 100644
+index 414fbe3b9dae96e530ff4466c1cfe1291067fece..c33977e0c508b9bd2fc96424cd70477d459174b8 100644
 --- a/compiler/codegen.js
 +++ b/compiler/codegen.js
-@@ -516,6 +516,12 @@ const materializeFunctionExpr = (scope, func, markReferenced = true) => {
+@@ -500,6 +500,12 @@ const materializeFunctionExpr = (scope, func, markReferenced = true) => {
  
  const materializeFunctionValue = (scope, func, markReferenced = true) => {
    if (staticFuncIdentity(func) && !hasClosureCaptures(func)) return funcRef(func, markReferenced);
@@ -43,7 +43,7 @@ index 0ad90649cfa1f307affbe989c435be668520d6a7..07e655a02502312fae4f92535e535983
    // per-iteration captures snapshot on every read, a cache can't tell iterations apart
    if (getPerIterationClosureCaptureNames(func).length > 0) return makeFunctionValue(scope, func, markReferenced);
    return cachedFunctionValue(scope, func, markReferenced);
-@@ -2161,12 +2167,12 @@ const makeArrayFromValues = (scope, values) => {
+@@ -2164,12 +2170,12 @@ const makeArrayFromValues = (scope, values) => {
  
  // positional args for a direct call: walk the callee's params, filling hidden params
  // (#callee/#env/#newtarget/#this/#allargs/#rest) and the already-evaluated user args
@@ -58,7 +58,7 @@ index 0ad90649cfa1f307affbe989c435be668520d6a7..07e655a02502312fae4f92535e535983
        case '#env': out.push(JvPtr(envVal ?? currentClosureEnv(scope))); break;
        case '#newtarget': out.push(newTargetVal ?? valUndefined()); break;
        case '#this': out.push(coerceValue(thisVal ?? createThisArg(scope, decl), p.type)); break;
-@@ -2512,15 +2518,15 @@ const generateCall = (scope, decl) => {
+@@ -2518,15 +2524,15 @@ const generateCall = (scope, decl) => {
    }
  
    // resolve the callee to a known user func for a direct call
@@ -77,7 +77,7 @@ index 0ad90649cfa1f307affbe989c435be668520d6a7..07e655a02502312fae4f92535e535983
      if (!isBuiltinMember && closureBacked && name && isFuncType(binding?.type) && directCallOnlyRefs(binding)) {
        func = resolveNamedFunction(scope, name);
        // per-iteration snapshot envs can't be recomputed from the caller's env
-@@ -2564,12 +2570,20 @@ const generateCall = (scope, decl) => {
+@@ -2571,12 +2577,20 @@ const generateCall = (scope, decl) => {
  
      coroTypeUsed(func);
  
@@ -91,7 +91,7 @@ index 0ad90649cfa1f307affbe989c435be668520d6a7..07e655a02502312fae4f92535e535983
 +
      // evaluate every arg left-to-right up front, before #this creation (C doesn't order
      // call args), args beyond the callee's arity still run
-     const argv = userArgs.map(a => reuse(scope, generate(scope, a)));
+     const argv = generateArgs(scope, userArgs);
      if (decl._new && func.constr === false) return internalThrow(scope, 'TypeError', `${unhackName(name)} is not a constructor`);
      const newTargetVal = decl._new ? materializeFunctionValue(scope, func, false) : null;
 -    const args = buildDirectArgs(scope, decl, func, argv, newTargetVal, decl._thisArg ? reuse(scope, generate(scope, decl._thisArg)) : null, directCallEnv);

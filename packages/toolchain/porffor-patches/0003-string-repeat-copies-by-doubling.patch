@@ -14,10 +14,10 @@ Pass: patchRepeatDoubling
  1 file changed, 20 insertions(+), 4 deletions(-)
 
 diff --git a/compiler/builtins/string.ts b/compiler/builtins/string.ts
-index f059b39f336d4bc3397ae437f4aafaab7acd2b57..0712babdc2bb80303653b9a496dab2f7514c7586 100644
+index a04f882c1d6f79cf72ca3715267cf09691f4fb9e..bd36767d8ac5c5b12e135cc26461e0626fdf13b4 100644
 --- a/compiler/builtins/string.ts
 +++ b/compiler/builtins/string.ts
-@@ -966,8 +966,16 @@ export const __String_prototype_repeat = function (this: string, cnt: any) {
+@@ -1118,8 +1118,16 @@ export const __String_prototype_repeat = function (this: string, cnt: any) {
    if (thisLen == 0) return '';
  
    const out: string = Porffor.malloc(6 + thisLen * count);
@@ -36,7 +36,7 @@ index f059b39f336d4bc3397ae437f4aafaab7acd2b57..0712babdc2bb80303653b9a496dab2f7
    }
  
    Porffor.IR.storeI32(out, 0, this.length * count);
-@@ -982,8 +990,16 @@ export const __ByteString_prototype_repeat = function (this: bytestring, cnt: an
+@@ -1134,8 +1142,16 @@ export const __ByteString_prototype_repeat = function (this: bytestring, cnt: an
    if (thisLen == 0) return '';
  
    const out: bytestring = Porffor.malloc(6 + thisLen * count);

@@ -17,10 +17,10 @@ Pass: patchCpuStamp
  2 files changed, 49 insertions(+), 3 deletions(-)
 
 diff --git a/compiler/builtins/promise.ts b/compiler/builtins/promise.ts
-index eb3729064811a01805cd3b8ff5e2c344298da9d0..41130b5f5ef2cbe5f69b1cd7282e871ce0f197f5 100644
+index a3d417bb58fd165419287d97921aa3141677dd85..0d66dae6df70d753e8ab8df795c3a315faf5ec9c 100644
 --- a/compiler/builtins/promise.ts
 +++ b/compiler/builtins/promise.ts
-@@ -28,7 +28,7 @@ export const __Porffor_promise_setHandled = (promise: any): void => {
+@@ -27,7 +27,7 @@ export const __Porffor_promise_setHandled = (promise: any): void => {
  };
  
  export const __Porffor_promise_newReaction = (handler: any, promise: any, kind: i32): i32 => {
@@ -29,19 +29,19 @@ index eb3729064811a01805cd3b8ff5e2c344298da9d0..41130b5f5ef2cbe5f69b1cd7282e871c
    Porffor.IR.storeJv(out, 0, handler);
    Porffor.IR.storeJv(out, 8, promise);
    Porffor.IR.storeJv(out, 16, undefined);
-@@ -37,6 +37,7 @@ export const __Porffor_promise_newReaction = (handler: any, promise: any, kind:
+@@ -36,6 +36,7 @@ export const __Porffor_promise_newReaction = (handler: any, promise: any, kind:
    Porffor.IR.storeU8(out, 32, kind);
    Porffor.IR.storeU8(out, 33, 0);
-   Porffor.c`*(jsbits*)(MEM + (u32)out + PORF_REACTION_CONTEXT) = porf_async_context;
-+*(u32*)(MEM + (u32)out + PORF_REACTION_CPU) = porf_cpu_cur;
- porf_gc_barrier((u32)out, PORF_GC_KIND_PROMISE_REACTION);`;
+   Porffor.c`*(jsbits*)(MEM + (u32)${out} + PORF_REACTION_CONTEXT) = porf_async_context;
++*(u32*)(MEM + (u32)${out} + PORF_REACTION_CPU) = porf_cpu_cur;
+ porf_gc_barrier((u32)${out}, PORF_GC_KIND_PROMISE_REACTION);`;
    return out;
  };
 diff --git a/compiler/render.js b/compiler/render.js
-index a0810e91bc7f0a70f637fa7f21e0ada3f1e4d996..043247e5c552e654c07cc93910d69f5546b267aa 100644
+index 5a98c060aa1ade8d4d97cedc43f25534634f91aa..fc4b312e7650e17fb30cb24a6edf9cf088483645 100644
 --- a/compiler/render.js
 +++ b/compiler/render.js
-@@ -4520,7 +4520,8 @@ extern const u32 porf_static_end;
+@@ -4489,7 +4489,8 @@ extern const u32 porf_static_end;
  #define PORF_REACTION_KIND 32
  #define PORF_REACTION_FLAGS 33
  #define PORF_REACTION_CONTEXT 40
@@ -51,7 +51,7 @@ index a0810e91bc7f0a70f637fa7f21e0ada3f1e4d996..043247e5c552e654c07cc93910d69f55
  
  #define PORF_GC_KIND_PROMISE_REACTION 248u
  
-@@ -4563,6 +4564,48 @@ static inline f64 porf_canon(f64 d) { return d == d ? d : porf_bits_to_f64(0x7FF
+@@ -4533,6 +4534,48 @@ static inline jsval porf_unpack(jsbits b) {
  static u32* porf_promise_job_queue = NULL;
  // async context (AsyncLocalStorage) a promise job runs with, captured when its reaction is made
  static jsbits porf_async_context = JV_UNDEFINED_BITS;
@@ -100,7 +100,7 @@ index a0810e91bc7f0a70f637fa7f21e0ada3f1e4d996..043247e5c552e654c07cc93910d69f55
  // bloom filter of key hashes some accessor property was defined for
  static u32 porf_accessor_keys[64];
  static u32 porf_promise_job_head = 0;
-@@ -4591,8 +4634,9 @@ static void porf_promise_enqueue_job(u32 reaction) {
+@@ -4561,8 +4604,9 @@ static void porf_promise_enqueue_job(u32 reaction) {
  }
  
  static u32 porf_promise_dequeue_job(void) {
@@ -111,7 +111,7 @@ index a0810e91bc7f0a70f637fa7f21e0ada3f1e4d996..043247e5c552e654c07cc93910d69f55
    porf_promise_job_head = (porf_promise_job_head + 1u) & (porf_promise_job_cap - 1u);
    porf_promise_job_len--;
    if (porf_promise_job_len == 0) porf_promise_job_head = 0;
-@@ -5847,6 +5891,7 @@ static u32 porf_promise_new_coro_reaction(porf_coro_call* call, jsval out_promis
+@@ -6139,6 +6183,7 @@ static u32 porf_promise_new_coro_reaction(porf_coro_call* call, jsval out_promis
    *(u8*)(MEM + reaction + PORF_REACTION_KIND) = 11;
    *(u8*)(MEM + reaction + PORF_REACTION_FLAGS) = 0;
    *(jsbits*)(MEM + reaction + PORF_REACTION_CONTEXT) = porf_async_context;

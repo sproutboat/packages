@@ -75,8 +75,8 @@ function fixture(options: { abi?: string; delayMs?: number } = {}): Fixture {
     'const prelude = "shared prelude";\nif (new URL(request.url).pathname === "/runtime-init") { /* independent-0 */ }\n',
   );
   write(join(frozen, "app-0/c/porf.h"), "/* porf header */\n");
-  write(join(frozen, "app-0/c/porf__main.c"), "void p__main__23main(void) {\n\tp_a__23mod_b();\n}\n");
-  write(join(frozen, "app-0/c/worker.js.0.c"), "void p_a__23mod_b(void) {\n}\n");
+  write(join(frozen, "app-0/c/porf_main.c"), "void p_main__main(void) {\n\tp_a___mod_b();\n}\n");
+  write(join(frozen, "app-0/c/worker.js.0.c"), "void p_a___mod_b(void) {\n}\n");
   write(join(frozen, "app-0/c/common.c"), "int common_unit = 1;\n");
   const counter = join(dir, "compiles");
   write(counter, "");
@@ -184,13 +184,13 @@ describe("per-program admission cache", () => {
       const app = join(outDir, `app-${id}`);
       expect(existsSync(join(app, "metadata.json.bin"))).toBe(true);
       expect(existsSync(join(app, "metadata.json.bin.gz"))).toBe(false);
-      expect(existsSync(join(app, "c/porf__main.c"))).toBe(true);
-      expect(existsSync(join(app, "c/porf__main.c.gz"))).toBe(false);
+      expect(existsSync(join(app, "c/porf_main.c"))).toBe(true);
+      expect(existsSync(join(app, "c/porf_main.c.gz"))).toBe(false);
       expect(existsSync(join(app, "shared-prelude.js"))).toBe(true);
       expect(existsSync(join(app, "anchor-ns.js"))).toBe(true);
       expect(existsSync(join(app, "c/common.c"))).toBe(true);
-      expect(readFileSync(join(app, "c/porf__main.c"), "utf8")).toContain("p__main__23main");
-      expect(readFileSync(join(app, "c/worker.js.0.c"), "utf8")).toContain("p_a__23mod_b");
+      expect(readFileSync(join(app, "c/porf_main.c"), "utf8")).toContain("p_main__main");
+      expect(readFileSync(join(app, "c/worker.js.0.c"), "utf8")).toContain("p_a___mod_b");
     }
     const log = join(outDir, "results.json");
     const rows = JSON.parse(readFileSync(log, "utf8")).results;
@@ -273,7 +273,7 @@ describe("per-program admission cache", () => {
     expect((await scan(f, [SPECS[0]!])).rows[0]!.cached).toBe(true);
     expect(compiles(f)).toBe(2);
 
-    writeFileSync(join(entry, "app/c/worker.js.0.c"), "void p_a__23mod_b(void) { /* tampered */ }\n");
+    writeFileSync(join(entry, "app/c/worker.js.0.c"), "void p_a___mod_b(void) { /* tampered */ }\n");
     const afterAppTamper = await scan(f, [SPECS[0]!], { slim: false });
     expect(afterAppTamper.rows[0]!.status).toBe("admitted");
     expect(afterAppTamper.rows[0]!.cached).toBeUndefined();
@@ -337,7 +337,7 @@ describe("per-program admission cache", () => {
       write(join(app, "metadata.json"), JSON.stringify({ variant }));
       write(join(app, "metadata.json.bin"), "");
       write(join(app, "c/porf.h"), "/* porf */\n");
-      write(join(app, "c/porf__main.c"), "void p__main__23main(void) {\n\tp_a__23mod_b();\n}\n");
+      write(join(app, "c/porf_main.c"), "void p_main__main(void) {\n\tp_a___mod_b();\n}\n");
       write(join(app, "c/worker.js.0.c"), `/* variant ${variant} */\n`);
       write(join(app, "c/common.c"), "/* common */\n");
       apps.push(app);
@@ -370,7 +370,7 @@ describe("per-program admission cache", () => {
     const target = join(f.dir, "materialized");
     hit!.materialize(target, true);
     expect(readFileSync(join(target, "metadata.json.bin"), "utf8")).toBe("");
-    expect(readFileSync(join(target, "c/porf__main.c"), "utf8")).toContain("p__main__23main");
+    expect(readFileSync(join(target, "c/porf_main.c"), "utf8")).toContain("p_main__main");
     expect(flags.bunVersion).toBe(Bun.version);
   });
 

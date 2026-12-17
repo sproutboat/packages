@@ -14,7 +14,7 @@ Pass: patchNavigatorWritableA21
  1 file changed, 2 insertions(+), 2 deletions(-)
 
 diff --git a/compiler/builtins.js b/compiler/builtins.js
-index 29e85ab5f84983d413aa01ba07f903150b616b7b..5e68d2e0005c75e1c0a1613892140aba661d8dcd 100644
+index 058468a7435d9e6358317c3f1c78f2ad1cfc2d4e..f176ad409058a82dbeff31db0bcb39fe72bf7e97 100644
 --- a/compiler/builtins.js
 +++ b/compiler/builtins.js
 @@ -458,9 +458,9 @@ export const BuiltinVars = ({ builtinFuncs }) => {

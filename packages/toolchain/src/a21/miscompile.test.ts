@@ -295,7 +295,7 @@ F32-rounding 16777216,0.10000000149011612,Infinity,Infinity,0,1.401298464324817e
 U8C-rounding 0,2,2,4,254,255,0,255,0,0,255
 U8C-poly 0,2,2,4,254,255,0,255,0,0,255`;
 
-for (const channel of ["alpha-26"] as const) {
+for (const channel of ["alpha-28"] as const) {
   describe(channel, () => {
     let root = "";
     let work = "";
