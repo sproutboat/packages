@@ -127,7 +127,6 @@ test("the shipped tree carries every patch's edit", async () => {
     "compiler/builtins/promise.ts",
     "compiler/builtins/string.ts",
     "compiler/builtins/regexp.ts",
-    "compiler/builtins/date.ts",
     "compiler/builtins/_internal_object.ts",
     "compiler/builtins_precompiled.js",
   ];
@@ -140,7 +139,6 @@ test("the shipped tree carries every patch's edit", async () => {
     ["compiler/codegen.js", "sproutboat P8: shared dispatch functions belong to the asking unit"],
     ["compiler/codegen.js", "sharedFunc('((o, k) => o[k])', scope, 'get')"],
     ["compiler/codegen.js", "#class_computed_prop_${unitOf(scope)}_"],
-    ["compiler/codegen.js", "sproutboat P13: the right operand of a logical expression is a branch"],
     ["compiler/codegen.js", "const suspendPositions = ast =>"],
     ["compiler/modules.js", "sproutboat P6: app-owned modules"],
     ["compiler/modules.js", "sproutboat P4: prelude-declared names override runtime globals"],

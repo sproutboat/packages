@@ -390,7 +390,7 @@ for (const channel of ["alpha-28"] as const) {
       expect(lines).toEqual(["function 1 hi true", "function 2", "3 4", "5", "function6", "9"]);
     }, 60_000);
 
-    test("an assignment on the right of || / && / ?? does not retype the left operand", async () => {
+    test("an assignment on the right of || / && / ?? does not retype the left operand (was P13, fixed upstream by 7e94c96f)", async () => {
       // the compile-time type of a local followed the assignment although the branch may not run
       const lines = await run(
         "logicinfer",
@@ -433,7 +433,7 @@ for (const channel of ["alpha-28"] as const) {
       expect(lines).toEqual(["ok", "b"]);
     }, 60_000);
 
-    test("Date parses the en-US toLocaleString shape, RFC 2822 and toString shapes with offsets (P16)", async () => {
+    test("Date parses the en-US toLocaleString shape, RFC 2822 and toString shapes with offsets (was P16, fixed upstream in alpha 28)", async () => {
       const samples: [string, number][] = [
         ["11/25/2026, 6:22:39 PM", Date.UTC(2026, 10, 25, 18, 22, 39)],
         ["1/5/2026, 12:00:00 AM", Date.UTC(2026, 0, 5, 0, 0, 0)],
