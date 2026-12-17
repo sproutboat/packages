@@ -114,7 +114,7 @@ export async function buildStandaloneA21(input: StandaloneBuildInput): Promise<v
   const log = input.log ?? (() => {});
   const O = `-O${input.optimize ?? 3}`;
   const units = resolve(input.unitsDir);
-  prepareMainUnit(join(units, existsSync(join(units, "porf_main.c")) ? "porf_main.c" : "porf_main.c"));
+  prepareMainUnit(join(units, existsSync(join(units, "porf_main.c")) ? "porf_main.c" : "porf__main.c"));
 
   // -ffp-contract=off as the alpha 19 chain's patchCompilerArgs (#235): no fused multiply-add, so a
   // double computed in C matches the engine's.
