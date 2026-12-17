@@ -1,0 +1,61 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: sproutboat <noreply@sproutboat.com>
+Date: Thu, 17 Dec 2026 01:54:06 +0100
+Subject: [PATCH] render: restore pinned function-record layout at 1 MiB (P2)
+
+---
+ compiler/render.js | 21 +++++++--------------
+ 1 file changed, 7 insertions(+), 14 deletions(-)
+
+diff --git a/compiler/render.js b/compiler/render.js
+index fc4b312e7650e17fb30cb24a6edf9cf088483645..2bd4264f240f89891f7767d0ec8828d2a8bdd78a 100644
+--- a/compiler/render.js
++++ b/compiler/render.js
+@@ -308,13 +308,10 @@ export default ({ funcs, data = [], dataUnits = [], globals = [], entry = null,
+   const zeroed = data.map(seg => !seg.staticArray && seg.every(b => b === 0));
+   let off = 16; // 0 reserved (null), small pad
+   // units packed, padding between them would grow the image
+-  // sproutboat P2: the shared units' data and records come first, then the tree-shaken record, then the app units; names pin at 2 MiB, zero data at 4 MiB
++  // sproutboat P2: data under 1 MiB, function records at 1 MiB, names at 2 MiB, zero data at 4 MiB
+   const dbase = {}, zbase = {};
+-  const appFirst = unitOrder.find(u => appModuleIds.has(u));
+-  let shakenRec = -1;
+   const placeData = (bases, zero) => {
+     for (const u of unitOrder) {
+-      if (!zero && shakenRec < 0 && u === appFirst) { shakenRec = off; off += 8; }
+       bases[u] = off;
+       // sproutboat P3: a unit's segments by content, not by creation order (which follows first use, and so the app)
+       const ids = [];
+@@ -329,16 +326,15 @@ export default ({ funcs, data = [], dataUnits = [], globals = [], entry = null,
+         dataOffsets[i] = off; prevKey = zero ? null : key(i); prevOff = off;
+         off += align8(data[i].length);
+       }
+-      if (!zero) for (let i = fnBase[u], n = funcsByUnit.get(u)?.length ?? 0; n > 0; i++, n--) {
+-        fnrecOff[i] = off;
+-        off += 8;
+-      }
+     }
+   };
+   placeData(dbase, false);
+-  // the tree-shaken record sits at the end of the shared units when no app unit exists
+-  if (shakenRec < 0) { shakenRec = off; off += 8; }
+-  if (off >= 2097152) throw new Error('static data exceeds module ABI region');
++  if (off >= 1048576) throw new Error('static data exceeds module ABI region');
++  const fnrecBase = 1048576; off = fnrecBase;
++  if (linkFuncs.length >= 65536) throw new Error('function capacity exceeded');
++  for (let i = 0; i < linkFuncs.length; i++) { fnrecOff[i] = off; off += 8; }
++  // App-independent trap record for tree-shaken function values, after the 65,536 record slots.
++  const shakenRec = fnrecBase + 65536 * 8;
+   const builtinName = name => {
+     const accessor = name.match(/\$([gs]et)$/)?.[1];
+     if (accessor) name = name.slice(0, -4);
+@@ -349,9 +345,6 @@ export default ({ funcs, data = [], dataUnits = [], globals = [], entry = null,
+     return accessor ? `${accessor} ${name}` : name;
+   };
+ 
+-  if (linkFuncs.length >= 65536) throw new Error('function capacity exceeded');
+-  off = 2097152;
+-  if (linkFuncs.length >= 65536) throw new Error('function capacity exceeded');
+   off = 2097152;
+   // empty names reuse offset 0 (0-length bytestring in the null region)
+   const fnNameSegs = [];
