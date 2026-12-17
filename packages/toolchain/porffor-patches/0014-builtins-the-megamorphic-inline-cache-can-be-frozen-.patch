@@ -21,10 +21,10 @@ Pass: patchIcMegaFreeze
  1 file changed, 20 insertions(+)
 
 diff --git a/compiler/builtins/_internal_object.ts b/compiler/builtins/_internal_object.ts
-index 240a9f9d40c8b70196b43d406cd335836ba34c87..8031efe5b28b27606387b5fc2174cc10cf989dcc 100644
+index 44bd0fa83c9893c7c8f77fd26621f75924bd5b85..a61eb3aef390bb8e8acd551544325eff565d3550 100644
 --- a/compiler/builtins/_internal_object.ts
 +++ b/compiler/builtins/_internal_object.ts
-@@ -1396,6 +1396,25 @@ export const __Porffor_object_getWithReceiver = (obj: any, key: any, receiver: a
+@@ -1415,6 +1415,25 @@ export const __Porffor_object_getWithReceiver = (obj: any, key: any, receiver: a
  //   holder shape only for data slots of shaped holders, epoch -1 for the receiver's own prototype, else icEpoch
  // icMega: misses shared by all sites, the same 4 words (epoch -2: own) then the key pointer, as keys can share a hash
  let icMega: i32 = 0;
@@ -50,7 +50,7 @@ index 240a9f9d40c8b70196b43d406cd335836ba34c87..8031efe5b28b27606387b5fc2174cc10
  
  // a cached read's slot index + 1 in its holder (p + 4, else obj for own), -1 when absent, 0 when stale
  export const __Porffor_object_icEntry = (obj: i32, p: i32, hash: i32): i32 => {
-@@ -1602,6 +1621,7 @@ export const __Porffor_object_icFlagChainTo = (obj: any, holder: any): void => {
+@@ -1622,6 +1641,7 @@ export const __Porffor_object_icFlagChainTo = (obj: any, holder: any): void => {
  };
  
  export const __Porffor_object_icStoreMega = (shape: i32, hash: i32, keyPtr: i32, holder: i32, i: i32, epoch: i32): void => {

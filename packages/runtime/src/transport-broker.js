@@ -1281,7 +1281,7 @@ function __sbCall(reqJson) {
   // oxlint-disable-next-line no-unused-expressions -- Porffor.c`...` is inline C the compiler consumes, not a JS expression.
   Porffor.c`
     const char* __req; size_t __reqlen; char* __reqowned = 0;
-    porf_native_fetch_read_value(reqJson, &__req, &__reqlen, &__reqowned);
+    porf_native_fetch_read_value(${reqJson}, &__req, &__reqlen, &__reqowned);
     char* __resp = 0; size_t __resplen = 0;
     int __rc = sb_broker_roundtrip(__req, __reqlen, &__resp, &__resplen);
     int __raw = sb_req_is_fetch(__req, __reqlen);
@@ -1290,12 +1290,12 @@ function __sbCall(reqJson) {
       size_t __al = 0;
       char* __ascii = __raw ? 0 : sb_json_ascii(__resp, __resplen, &__al);
       if (__ascii) { free(__resp); __resp = __ascii; __resplen = __al; }
-      res = porf_box((f64)porf_native_fetch_alloc_bytestring(__resp, __resplen), 195);
+      ${res} = porf_box((f64)porf_native_fetch_alloc_bytestring(__resp, __resplen), 195);
       free(__resp);
     } else {
       char __e[40];
       int __n = snprintf(__e, sizeof(__e), "{\"ok\":false,\"error\":\"broker rc %d\"}", __rc);
-      res = porf_box((f64)porf_native_fetch_alloc_bytestring(__e, (size_t)__n), 195);
+      ${res} = porf_box((f64)porf_native_fetch_alloc_bytestring(__e, (size_t)__n), 195);
     }
   `;
   return res;
@@ -1331,15 +1331,15 @@ function __sbCallBin(reqJson, body) {
   // oxlint-disable-next-line no-unused-expressions -- Porffor.c`...` is inline C the compiler consumes, not a JS expression.
   Porffor.c`
     const char* __j; size_t __jl; char* __jo = 0;
-    porf_native_fetch_read_value(reqJson, &__j, &__jl, &__jo);
+    porf_native_fetch_read_value(${reqJson}, &__j, &__jl, &__jo);
     // sproutboat/sproutboat#184 -- the only real (non-empty) body this ever
     // carries today is an R2 put(); read raw, not through read_value's
     // bytestring branch, which always UTF-8-encodes (right for text, wrong
     // for opaque bytes off a raw HTTP upload). A genuine multi-byte JS string
     // isn't a bytestring, so it falls back to the encoding path unaffected.
     const char* __b; size_t __bl; char* __bo = 0;
-    if (porf_native_fetch_read_raw_bytes(body, &__b, &__bl) != 0) {
-      porf_native_fetch_read_value(body, &__b, &__bl, &__bo);
+    if (porf_native_fetch_read_raw_bytes(${body}, &__b, &__bl) != 0) {
+      porf_native_fetch_read_value(${body}, &__b, &__bl, &__bo);
     }
     char* __resp = 0; size_t __resplen = 0;
     int __rc = sb_broker_roundtrip_v1(__j, __jl, __b, __bl, &__resp, &__resplen);
@@ -1349,12 +1349,12 @@ function __sbCallBin(reqJson, body) {
       size_t __al = 0;
       char* __ascii = sb_json_ascii(__resp, __resplen, &__al);
       if (__ascii) { free(__resp); __resp = __ascii; __resplen = __al; }
-      res = porf_box((f64)porf_native_fetch_alloc_bytestring(__resp, __resplen), 195);
+      ${res} = porf_box((f64)porf_native_fetch_alloc_bytestring(__resp, __resplen), 195);
       free(__resp);
     } else {
       char __e[40];
       int __n = snprintf(__e, sizeof(__e), "{\"ok\":false,\"error\":\"broker rc %d\"}", __rc);
-      res = porf_box((f64)porf_native_fetch_alloc_bytestring(__e, (size_t)__n), 195);
+      ${res} = porf_box((f64)porf_native_fetch_alloc_bytestring(__e, (size_t)__n), 195);
     }
   `;
   return res;
@@ -1366,7 +1366,7 @@ function __sbTakeBin() {
   // oxlint-disable-next-line no-unused-expressions -- Porffor.c`...` is inline C the compiler consumes, not a JS expression.
   Porffor.c`
     if (sb_bin_reply && sb_bin_reply_len) {
-      out = porf_box((f64)porf_native_fetch_alloc_bytestring(sb_bin_reply, sb_bin_reply_len), 195);
+      ${out} = porf_box((f64)porf_native_fetch_alloc_bytestring(sb_bin_reply, sb_bin_reply_len), 195);
     }
     if (sb_bin_reply) { free(sb_bin_reply); sb_bin_reply = 0; sb_bin_reply_len = 0; }
   `;
@@ -1455,16 +1455,16 @@ function __sbCallAsync(reqJson, body, asyncId, stream) {
   Porffor.c`
     void sb_async_submit_v1(u32, int, const char*, size_t, const char*, size_t);
     const char* __j; size_t __jl; char* __jo = 0;
-    porf_native_fetch_read_value(reqJson, &__j, &__jl, &__jo);
+    porf_native_fetch_read_value(${reqJson}, &__j, &__jl, &__jo);
     const char* __b; size_t __bl; char* __bo = 0;
-    if (porf_native_fetch_read_raw_bytes(body, &__b, &__bl) != 0) {
-      porf_native_fetch_read_value(body, &__b, &__bl, &__bo);
+    if (porf_native_fetch_read_raw_bytes(${body}, &__b, &__bl) != 0) {
+      porf_native_fetch_read_value(${body}, &__b, &__bl, &__bo);
     }
     const char* __s; size_t __sl; char* __so = 0;
-    porf_native_fetch_read_value(stream, &__s, &__sl, &__so);
+    porf_native_fetch_read_value(${stream}, &__s, &__sl, &__so);
     const int __stream = __sl > 0 && __s[0] >= '0' && __s[0] <= '3' ? __s[0] - '0' : 0;
     if (__so) free(__so);
-    if (asyncId.type == 1 && asyncId.val > 0) sb_async_submit_v1((u32)asyncId.val, __stream, __j, __jl, __b, __bl);
+    if (${asyncId}.type == 1 && ${asyncId}.val > 0) sb_async_submit_v1((u32)${asyncId}.val, __stream, __j, __jl, __b, __bl);
     if (__jo) free(__jo);
     if (__bo) free(__bo);
   `;
@@ -1477,7 +1477,7 @@ function __sbCancelAsync(asyncId) {
   // oxlint-disable-next-line no-unused-expressions -- Porffor.c`...` is inline C the compiler consumes, not a JS expression.
   Porffor.c`
     void sb_async_cancel(u32);
-    if (asyncId.type == 1 && asyncId.val > 0) sb_async_cancel((u32)asyncId.val);
+    if (${asyncId}.type == 1 && ${asyncId}.val > 0) sb_async_cancel((u32)${asyncId}.val);
   `;
 }
 
@@ -1491,15 +1491,15 @@ function __sbAsyncBody(asyncId, kind, data) {
   Porffor.c`
     size_t sb_async_body(u32, int, const char*, size_t);
     const char* __k; size_t __kl; char* __ko = 0;
-    porf_native_fetch_read_value(kind, &__k, &__kl, &__ko);
+    porf_native_fetch_read_value(${kind}, &__k, &__kl, &__ko);
     const int __kind = __kl && __k[0] == 'c' ? 0 : __kl && __k[0] == 'e' ? 1 : __kl && __k[0] == 'q' ? 3 : 2;
     if (__ko) free(__ko);
     const char* __d = 0; size_t __dl = 0;
-    if (__kind == 0 && porf_native_fetch_read_raw_bytes(data, &__d, &__dl) != 0) { __d = 0; __dl = 0; }
-    size_t __backlog = asyncId.type == 1 && asyncId.val > 0 ? sb_async_body((u32)asyncId.val, __kind, __d, __dl) : 0;
+    if (__kind == 0 && porf_native_fetch_read_raw_bytes(${data}, &__d, &__dl) != 0) { __d = 0; __dl = 0; }
+    size_t __backlog = ${asyncId}.type == 1 && ${asyncId}.val > 0 ? sb_async_body((u32)${asyncId}.val, __kind, __d, __dl) : 0;
     char __r[32];
     int __n = snprintf(__r, sizeof(__r), "%zu", __backlog);
-    res = porf_box((f64)porf_native_fetch_alloc_bytestring(__r, (size_t)__n), 195);
+    ${res} = porf_box((f64)porf_native_fetch_alloc_bytestring(__r, (size_t)__n), 195);
   `;
   return res;
 }
@@ -1534,7 +1534,7 @@ function __sbHttpAsyncEnabled() {
   // oxlint-disable-next-line no-unused-expressions -- Porffor.c`...` is inline C the compiler consumes, not a JS expression.
   Porffor.c`
     int sb_async_enabled(void);
-    if (sb_async_enabled()) res = porf_box(1, 2);
+    if (sb_async_enabled()) ${res} = porf_box(1, 2);
   `;
   return res;
 }
@@ -1547,8 +1547,8 @@ function __sbHttpAsyncResult(asyncId) {
   Porffor.c`
     const char* sb_async_reply_json(u32, size_t*);
     size_t __n = 0;
-    const char* __r = asyncId.type == 1 ? sb_async_reply_json((u32)asyncId.val, &__n) : 0;
-    if (__r) res = porf_box((f64)porf_native_fetch_alloc_bytestring(__r, __n), 195);
+    const char* __r = ${asyncId}.type == 1 ? sb_async_reply_json((u32)${asyncId}.val, &__n) : 0;
+    if (__r) ${res} = porf_box((f64)porf_native_fetch_alloc_bytestring(__r, __n), 195);
   `;
   return res;
 }

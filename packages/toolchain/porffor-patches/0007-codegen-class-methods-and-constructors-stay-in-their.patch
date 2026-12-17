@@ -14,10 +14,10 @@ Pass: patchClassUnit (P1)
  1 file changed, 8 insertions(+), 1 deletion(-)
 
 diff --git a/compiler/codegen.js b/compiler/codegen.js
-index 16f765a0b8913084e6eb868f53ed78160c63a778..b1dfcd97f6e947cd55ebdbc768d5403db02ade76 100644
+index 9a78289c79552461a864e538265275ba8fad9b8e..03d8e3e5685a71dafcd16e4cc4a1ca6d745164a7 100644
 --- a/compiler/codegen.js
 +++ b/compiler/codegen.js
-@@ -5438,7 +5438,11 @@ const classSuperExpr = () => ({
+@@ -5647,7 +5647,11 @@ const classSuperExpr = () => ({
    ]
  });
  
@@ -29,7 +29,7 @@ index 16f765a0b8913084e6eb868f53ed78160c63a778..b1dfcd97f6e947cd55ebdbc768d5403d
    const expr = decl.type === 'ClassExpression';
    const name = decl.id.name;
    const body = decl.body.body;
-@@ -5495,6 +5499,9 @@ const declareClass = (scope, decl) => {
+@@ -5711,6 +5715,9 @@ const declareClass = (scope, decl) => {
  };
  
  const generateClass = (scope, decl) => {
@@ -39,7 +39,7 @@ index 16f765a0b8913084e6eb868f53ed78160c63a778..b1dfcd97f6e947cd55ebdbc768d5403d
    const expr = decl.type === 'ClassExpression';
    if (!expr && !classHasDefinitionSideEffects(decl) && (decl._refs ?? 0) === 0) {
      return valUndefined();
-@@ -6239,7 +6246,7 @@ const generateFunc = (scope, decl, forceNoExpr = false) => {
+@@ -6510,7 +6517,7 @@ const generateFunc = (scope, decl, forceNoExpr = false) => {
      strict: decl.strict ?? scope.strict,
      usesArguments: decl._usesArguments,
      ast: decl,

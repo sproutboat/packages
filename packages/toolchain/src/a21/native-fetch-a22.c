@@ -33,7 +33,7 @@ void porf_native_fetch_response_complete_flat(void* pending, i32 status, const c
 #ifndef PORF_CC
 #define PORF_CC
 #endif
-extern PORF_CC void p__main__23main(void);
+extern PORF_CC void p_main__main(void);
 extern void sb_data_init(void);
 extern jsval sb_dispatch_fn, sb_fire_timer_fn, sb_drain_fn;
 // The port the wrapper baked (globalThis.__sbStandalonePort), read by the preamble's C.
@@ -279,7 +279,7 @@ void porf_native_fetch_runtime_init(void) {
   sb_data_init();
   volatile int anchor = 0;
   porf_c_stack_top = (void*)&anchor;
-  p__main__23main();
+  p_main__main();
   porf_c_stack_top = NULL;
   if (sb_dispatch_fn.type == 0) { fprintf(stderr, "dispatch shim not registered\n"); exit(2); }
   activity();
