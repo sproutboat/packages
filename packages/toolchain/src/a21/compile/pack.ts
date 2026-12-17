@@ -93,10 +93,6 @@ function unpacked(path: string): Buffer {
   return existsSync(path) ? readFileSync(path) : gunzipSync(readFileSync(`${path}.gz`));
 }
 
-function unitConst(name: string): string {
-  return /^[0-9]/.test(name) ? `_${name}` : name;
-}
-
 /** The elements [commonCount, count) of a generated `... = { a, b, ... };` table line; never empty. */
 function tailInitializer(line: string, commonCount: number, count: number, dummy: string): string {
   const items = line
@@ -247,11 +243,9 @@ typedef struct {
       );
     }
     for (const unit of appUnits) {
-      for (const kind of ["fnbase", "dbase", "zbase"]) {
-        const line = constants.words.get(`porf_${kind}_${unitConst(unit)}`);
-        check(line !== undefined, `no constant porf_${kind}_${unit}`);
-        parts.push(`${line}\n`);
-      }
+      const line = constants.words.get(`porf_fnbase_${unit}`);
+      check(line !== undefined, `no constant porf_fnbase_${unit}`);
+      parts.push(`${line}\n`);
     }
     const simpleNames = allSimpleNames(names);
     const owned = (line: string): boolean => (simpleNames ? mentionsAny(line, names) : mentionsAnyByRegex(line, names));
