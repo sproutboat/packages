@@ -18,10 +18,10 @@ Pass: patchModuleLocalSuspension
  1 file changed, 25 insertions(+), 7 deletions(-)
 
 diff --git a/compiler/codegen.js b/compiler/codegen.js
-index 8e744ec832fd12795e3cd73aae1dc0b8fdc01515..4509ed21f965f4f7abe0b35e8f6caefa22148af6 100644
+index fb500d3a040f3cd1adc39ad19b56b7da577e7889..79e38093a3104c36e4acd2a6c390247f31164aee 100644
 --- a/compiler/codegen.js
 +++ b/compiler/codegen.js
-@@ -3571,22 +3571,41 @@ const runsNoCode = (scope, node) => {
+@@ -3568,22 +3568,41 @@ const runsNoCode = (scope, node) => {
  };
  
  // a binding only its own function writes is unchanged by from..to unless it writes it or suspends
@@ -68,7 +68,7 @@ index 8e744ec832fd12795e3cd73aae1dc0b8fdc01515..4509ed21f965f4f7abe0b35e8f6caefa
  };
  
  const generateAssign = (scope, decl, valueUnused = false) => {
-@@ -3997,7 +4016,6 @@ const scanDynamicScope = node => {
+@@ -3994,7 +4013,6 @@ const scanDynamicScope = node => {
    if (!node || typeof node !== 'object') return;
    if (Array.isArray(node)) return node.forEach(scanDynamicScope);
    if (node.type === 'WithStatement' || node._evalParsed || (node.type === 'CallExpression' && node.callee.type === 'Identifier' && node.callee.name === 'eval')) dynamicScope = true;
@@ -76,7 +76,7 @@ index 8e744ec832fd12795e3cd73aae1dc0b8fdc01515..4509ed21f965f4f7abe0b35e8f6caefa
    for (const k in node) if (k[0] !== '_') scanDynamicScope(node[k]);
  };
  
-@@ -7169,7 +7187,7 @@ export default (program, opts = {}) => {
+@@ -7166,7 +7184,7 @@ export default (program, opts = {}) => {
    if (mayHaveBigInt) usedTypes.add(TYPES.bigint);
    definedKeys = collectDefinedKeys(program);
    globalObjectUsed = usesGlobalObject(program, !Prefs.module);

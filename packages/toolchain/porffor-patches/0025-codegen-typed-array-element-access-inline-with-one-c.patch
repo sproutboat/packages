@@ -24,10 +24,10 @@ Pass: bun test packages/toolchain/src/a21; typed array repros vs bun
  1 file changed, 120 insertions(+), 33 deletions(-)
 
 diff --git a/compiler/codegen.js b/compiler/codegen.js
-index 4509ed21f965f4f7abe0b35e8f6caefa22148af6..02c5acf3a76fc9f12ed6773f91a62b5980708390 100644
+index 79e38093a3104c36e4acd2a6c390247f31164aee..b93edee6d6d3152449560cd7e141caa41d537973 100644
 --- a/compiler/codegen.js
 +++ b/compiler/codegen.js
-@@ -3837,10 +3837,10 @@ const generateAssign = (scope, decl, valueUnused = false) => {
+@@ -3834,10 +3834,10 @@ const generateAssign = (scope, decl, valueUnused = false) => {
        return res;
      };
  
@@ -41,7 +41,7 @@ index 4509ed21f965f4f7abe0b35e8f6caefa22148af6..02c5acf3a76fc9f12ed6773f91a62b59
        return v[N_TYPE] === T.jsval ? v : valNumber(v);
      };
  
-@@ -3850,13 +3850,14 @@ const generateAssign = (scope, decl, valueUnused = false) => {
+@@ -3847,13 +3847,14 @@ const generateAssign = (scope, decl, valueUnused = false) => {
        return builtinCall(scope, '__Porffor_typedArray_setIndex', [ obj, prop, v ]);
      };
  
@@ -60,7 +60,7 @@ index 4509ed21f965f4f7abe0b35e8f6caefa22148af6..02c5acf3a76fc9f12ed6773f91a62b59
      ];
  
      const genericMemberSetBC = [
-@@ -5122,8 +5123,13 @@ const typedArrayElements = {
+@@ -5119,8 +5120,13 @@ const typedArrayElements = {
    [TYPES.biguint64array]: [ 'i64', 8, false ]
  };
  
@@ -76,7 +76,7 @@ index 4509ed21f965f4f7abe0b35e8f6caefa22148af6..02c5acf3a76fc9f12ed6773f91a62b59
  
  // stores also need a writable (not immutable) buffer
  // behind a BigInt merge only the c conversion folds
-@@ -5140,10 +5146,37 @@ const typedArrayIndex = (scope, obj, prop, write = false) => {
+@@ -5137,10 +5143,37 @@ const typedArrayIndex = (scope, obj, prop, write = false) => {
    };
  };
  
@@ -116,7 +116,7 @@ index 4509ed21f965f4f7abe0b35e8f6caefa22148af6..02c5acf3a76fc9f12ed6773f91a62b59
    if (t === TYPES.float16array) return coerceValue(builtinCall(scope, '__Porffor_dataview_f16ToF64', [ loaded ]), T.jsval);
    const big = ctype === 'i64' ? builtinCall(scope, signed ? '__Porffor_bigint_fromS64' : '__Porffor_bigint_fromU64', [ loaded ]) : null;
    return big
-@@ -5151,15 +5184,52 @@ const typedArrayLoad = (scope, obj, idx, t) => {
+@@ -5148,15 +5181,52 @@ const typedArrayLoad = (scope, obj, idx, t) => {
      : Box(ctype === 'f32' || ctype === 'f64' ? loaded : Convert(T.f64, loaded, signed ? CONVERT_SIGNED : 0), Const(T.i32, TYPES.number));
  };
  
@@ -174,7 +174,7 @@ index 4509ed21f965f4f7abe0b35e8f6caefa22148af6..02c5acf3a76fc9f12ed6773f91a62b59
    let n;
    if (ctype === 'i64') {
      n = reuse(scope, builtinCall(scope, '__ecma262_ToBigInt', [ v ]));
-@@ -5172,16 +5242,24 @@ const typedArraySet = (scope, obj, prop, t, v) => {
+@@ -5169,16 +5239,24 @@ const typedArraySet = (scope, obj, prop, t, v) => {
        () => assign(scope, n, numValue(builtinCall(scope, '__ecma262_ToNumber', [ v ]))));
    }
  
@@ -208,7 +208,7 @@ index 4509ed21f965f4f7abe0b35e8f6caefa22148af6..02c5acf3a76fc9f12ed6773f91a62b59
    });
  };
  
-@@ -5619,16 +5697,25 @@ const generateMember = (scope, decl, objValue = null) => {
+@@ -5616,16 +5694,25 @@ const generateMember = (scope, decl, objValue = null) => {
        return res;
      } ],
      [ [ TYPES.string, TYPES.bytestring ], () => builtinCall(scope, '__Porffor_string_get', [ obj, prop ]) ],

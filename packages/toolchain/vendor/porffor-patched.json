@@ -24,30 +24,28 @@
       "0013-render-promise-per-request-CPU-stamp-on-promise-reac.patch",
       "0014-builtins-the-megamorphic-inline-cache-can-be-frozen-.patch",
       "0015-process-tolerate-a-null-argv-and-environ.patch",
-      "0016-codegen-the-right-operand-of-and-is-generated-as-a-b.patch",
-      "0017-security-compiled-code-may-not-name-the-compiler-s-i.patch",
-      "0018-date-Date.parse-takes-the-en-US-locale-shape-RFC-282.patch",
-      "0019-codegen-a-numeric-fast-path-for-relational-compares-.patch",
-      "0020-codegen-a-self-reference-reuses-the-callee-not-a-new.patch",
-      "0021-codegen-a-name-index-for-the-builtin-shadow-lookup-P.patch",
-      "0022-alpha28-interpolate-inline-C-variables-in-icFreezeMe.patch",
-      "0023-alpha28-interpolate-both-inline-C-vars-in-icFreezeMe.patch",
-      "0024-render-restore-pinned-function-record-layout-at-1-Mi.patch",
-      "0025-codegen-keep-suspension-positions-per-function-AST-m.patch",
-      "0026-render-restore-pointer-thunk-table-for-fork-template.patch",
-      "0027-codegen-typed-array-element-access-inline-with-one-c.patch",
-      "0028-builtins-regenerate-compiler-builtins_precompiled.js.patch"
+      "0016-security-compiled-code-may-not-name-the-compiler-s-i.patch",
+      "0017-codegen-a-numeric-fast-path-for-relational-compares-.patch",
+      "0018-codegen-a-self-reference-reuses-the-callee-not-a-new.patch",
+      "0019-codegen-a-name-index-for-the-builtin-shadow-lookup-P.patch",
+      "0020-alpha28-interpolate-inline-C-variables-in-icFreezeMe.patch",
+      "0021-alpha28-interpolate-both-inline-C-vars-in-icFreezeMe.patch",
+      "0022-render-restore-pinned-function-record-layout-at-1-Mi.patch",
+      "0023-codegen-keep-suspension-positions-per-function-AST-m.patch",
+      "0024-render-restore-pointer-thunk-table-for-fork-template.patch",
+      "0025-codegen-typed-array-element-access-inline-with-one-c.patch",
+      "0026-builtins-regenerate-compiler-builtins_precompiled.js.patch"
     ],
-    "sha256": "f10e069d7e07764c664ca4c4f6681b3faad8553b0da8cba9ebb1a90cfc79e71d"
+    "sha256": "2ac80cc9420e0266a567bc9aed4fcffdbc3a2590b139f929cfd5ee5e25981695"
   },
   "tar": {
-    "sha256": "ae4a13ea4ba8d4e5ea06b70e3b623c7a522bbac8ffbbb2690199c51d49eb0c7d",
-    "bytes": 6381568
+    "sha256": "1c65be8bf954364f11de50e181a69f90fe962f8382ab695c8b621f02f9260055",
+    "bytes": 6365696
   },
   "tarball": {
     "file": "porffor-patched.tar.gz",
-    "sha256": "fe3716655232c7b3eab20a74bb18cf797afdb2efbe5f3dabe6d16e1c8d20c31e",
-    "bytes": 1618375,
+    "sha256": "10abea01f18323308d0fd397fb62d6bd326fd36a283d31895d9eb340ce9912f5",
+    "bytes": 1613236,
     "compressor": "bun 1.4.4 gzipSync level 9"
   }
 }

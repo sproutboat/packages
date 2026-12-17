@@ -37,7 +37,7 @@ Upstream: not filed
  1 file changed, 63 insertions(+), 16 deletions(-)
 
 diff --git a/compiler/codegen.js b/compiler/codegen.js
-index 14201535ded822b45db36a3025499d9341d50c39..414fbe3b9dae96e530ff4466c1cfe1291067fece 100644
+index 8536f235ad5c86aaf82252cd1a5d8185949c1b41..edc6b0e81497d03b244e56fabc5bc17ffc5cefd5 100644
 --- a/compiler/codegen.js
 +++ b/compiler/codegen.js
 @@ -1251,22 +1251,30 @@ const performOp = (scope, op, left, right, leftType, rightType, noBigint = false
@@ -129,7 +129,7 @@ index 14201535ded822b45db36a3025499d9341d50c39..414fbe3b9dae96e530ff4466c1cfe129
  const assignmentOp = op => op.slice(0, -1) || '=';
  const logicalChecks = { '||': falsy, '&&': truthy, '??': nullish };
  
-@@ -2513,7 +2557,10 @@ const generateCall = (scope, decl) => {
+@@ -2510,7 +2554,10 @@ const generateCall = (scope, decl) => {
      const argv = generateArgs(scope, userArgs);
      if (decl._new && f.constr === false) return internalThrow(scope, 'TypeError', `${unhackName(name)} is not a constructor`);
      const newTargetVal = decl._new ? materializeFunctionValue(scope, f, false) : null;

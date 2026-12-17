@@ -35,7 +35,7 @@ Pass: refuseIntrinsics (refuse.js; modules.js, codegen.js, semantic.js)
  create mode 100644 compiler/refuse.js
 
 diff --git a/compiler/codegen.js b/compiler/codegen.js
-index 0ce681e12513bf2212791447a9ca52890aa94405..14201535ded822b45db36a3025499d9341d50c39 100644
+index 5894f7c36e0876749a2810f6c5651ad15f560363..8536f235ad5c86aaf82252cd1a5d8185949c1b41 100644
 --- a/compiler/codegen.js
 +++ b/compiler/codegen.js
 @@ -12,6 +12,7 @@ import { BuiltinFuncs, BuiltinVars, fullPrototypes } from './builtins.js';
@@ -46,7 +46,7 @@ index 0ce681e12513bf2212791447a9ca52890aa94405..14201535ded822b45db36a3025499d93
  import { patternNames, appModuleIds } from './modules.js';
  import temporalPolyfillSource from './intl/temporal.js';
  import intlPolyfillSource from './intl/intl.js';
-@@ -2285,7 +2286,7 @@ const generateCall = (scope, decl) => {
+@@ -2282,7 +2283,7 @@ const generateCall = (scope, decl) => {
        const fnArgs = knowns.slice(0, -1).map(x => String(x));
        let parsed;
        try {
