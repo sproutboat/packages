@@ -3417,11 +3417,12 @@ if (globalThis.caches == null) {
       const r = __sbRpc("cache.match", { name: this._name, key: __sbCacheKey(request) });
       return __sbMaybePromise(r.found ? new Response(r.body, { status: r.status, headers: r.headers }) : undefined);
     }
-    async put(request, response) {
+    put(request, response) {
       // workerd rejects with a promise (the example's ctx.waitUntil gets a rejected task), it does not throw synchronously:
-      // a sync throw inside fetch() turns the answer into a 500 instead of the origin's 405.
+      // a sync throw inside fetch() turns the answer into a 500 instead of the origin's 405. A GET put stays synchronous
+      // before the runtime's promise compatibility date.
       const method = __sbIsStr(request) ? "GET" : request.method;
-      if (method !== "GET") throw new TypeError("Cannot cache response to non-GET request.");
+      if (method !== "GET") return Promise.reject(new TypeError("Cannot cache response to non-GET request."));
       const headers = {};
       response.headers.forEach((value, name) => {
         headers[name] = value;

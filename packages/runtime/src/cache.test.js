@@ -21,8 +21,13 @@ for (let i = start; i < source.length; i++) {
 }
 if (end < 0) throw new Error("caches shim closing brace not found");
 const block = source.slice(start, end).trimEnd();
+const maybeHelpStart = source.indexOf("function __sbMaybePromise(value) {");
+const maybeHelpEnd = source.indexOf("\n}", maybeHelpStart) + 2;
+if (maybeHelpStart === -1 || maybeHelpEnd < maybeHelpStart || maybeHelpEnd < 2)
+  throw new Error("maybe-promise helper not found in prelude");
+const maybeHelp = source.slice(maybeHelpStart, maybeHelpEnd);
 
-function load(respond) {
+function load(respond, date = "2026-10-27") {
   const calls = [];
   const __sbIsStr = (v) => Object(v) !== v && v === String(v);
   const __sbRpc = (op, extra) => {
@@ -32,7 +37,12 @@ function load(respond) {
   // The shim installs only when caches is absent; reset it so each load rebuilds a fresh one.
   globalThis.caches = undefined;
   // oxlint-disable-next-line no-function-constructor -- the prelude is prepended as text in production too
-  const caches = new Function("__sbIsStr", "__sbRpc", `${block}\nreturn globalThis.caches;`)(__sbIsStr, __sbRpc);
+  const caches = new Function(
+    "__sbIsStr",
+    "__sbRpc",
+    "__sbCompatDate",
+    `${maybeHelp}\n${block}\nreturn globalThis.caches;`,
+  )(__sbIsStr, __sbRpc, () => date);
   return { caches, calls };
 }
 
