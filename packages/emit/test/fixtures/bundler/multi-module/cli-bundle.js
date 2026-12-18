@@ -21,7 +21,7 @@ class Counter {
 }
 
 // index.js
-var project_default = {
+var index_default = {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (url.pathname === "/greet")
@@ -37,5 +37,5 @@ var project_default = {
 };
 export {
   Counter,
-  project_default as default
+  index_default as default
 };

@@ -24,8 +24,8 @@ Later candidates: `@sproutboat/crypto` (prelude shims shared by both transports)
 ```sh
 bun install          # link workspaces
 bun test packages/   # contract tests, run against both backends where applicable
-bun run lint         # oxlint
-bun run typecheck    # tsc --noEmit
+bun run lint         # bun lint
+bun run typecheck    # bun check
 ```
 
 Releases use changesets with independent per-package versions. A breaking

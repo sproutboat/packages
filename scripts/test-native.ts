@@ -82,7 +82,7 @@ async function run(name: string): Promise<Outcome> {
   const fd = openSync(log, "w");
   const begun = performance.now();
   let exitCode: number | null = null;
-  let signal: string | null = null;
+  let signal: string | number | null = null;
   try {
     // stdout and stderr share one file so a failure reads in the order it happened.
     const child = Bun.spawn([process.execPath, "run", name], {
