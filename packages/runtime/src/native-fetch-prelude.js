@@ -3405,7 +3405,9 @@ function __sbMaybePromise(value) {
 }
 if (globalThis.caches == null) {
   function __sbCacheKey(request) {
-    return "GET " + (__sbIsStr(request) ? request : request.url);
+    // match/delete take any request, so key on its method: a non-GET must not hit a GET entry.
+    const method = __sbIsStr(request) ? "GET" : request.method;
+    return method + " " + (__sbIsStr(request) ? request : request.url);
   }
   class __SproutboatCache {
     constructor(name) {
@@ -3416,8 +3418,11 @@ if (globalThis.caches == null) {
       return __sbMaybePromise(r.found ? new Response(r.body, { status: r.status, headers: r.headers }) : undefined);
     }
     put(request, response) {
+      // workerd rejects with a promise (the example's ctx.waitUntil gets a rejected task), it does not throw synchronously:
+      // a sync throw inside fetch() turns the answer into a 500 instead of the origin's 405. A GET put stays synchronous
+      // before the runtime's promise compatibility date.
       const method = __sbIsStr(request) ? "GET" : request.method;
-      if (method !== "GET") throw new TypeError("Cache.put: request method must be GET");
+      if (method !== "GET") return Promise.reject(new TypeError("Cannot cache response to non-GET request."));
       const headers = {};
       response.headers.forEach((value, name) => {
         headers[name] = value;
@@ -11711,6 +11716,9 @@ function __sbAssetResponse(path, r, inm) {
   const headers = new Headers();
   if (r.type) headers.set("content-type", r.type);
   if (r.found) headers.set("etag", '"' + r.hash + '"');
+  // workerd's static-asset responses carry this default (measured against workerd 2026-12-01); a `_headers` rule below
+  // may replace or remove it. Missing responses (a generated 404) do not carry it.
+  if (r.found && (r.status == null || r.status === 200)) headers.set("cache-control", "public, max-age=0, must-revalidate");
   // A custom 404 page is also an asset; a generated Not Found is not.
   if (r.type) {
     const list = rules.headers || [];
@@ -12268,13 +12276,18 @@ globalThis.__sbInstallBindings = function (target, bindings) {
   if (bindings.assets) {
     target[bindings.assets] = {
       fetch(input, init) {
+        // The binding answers 405 for a method other than GET or HEAD (workerd 2026-12-01), and HEAD has no body.
+        const method = String((init && init.method) || (!__sbIsStr(input) && input && input.method) || "GET").toUpperCase();
+        if (method !== "GET" && method !== "HEAD") return new Response(null, { status: 405 });
         let path = __sbIsStr(input) ? input : String((input && input.url) || "/");
         try {
           path = new URL(path, "http://a").pathname;
         } catch {
           /* use as-is */
         }
-        return __sbAssetResponse(path, globalThis.__sbAssetsGet(path), __sbAssetInm(input, init));
+        const response = __sbAssetResponse(path, globalThis.__sbAssetsGet(path), __sbAssetInm(input, init));
+        if (method === "HEAD") return new Response(null, { status: response.status, headers: response.headers });
+        return response;
       },
     };
   }
