@@ -95,10 +95,10 @@
     "test:native-cc": "bun packages/runtime/test/native-cc.ts"
   },
   "devDependencies": {
-    "@changesets/cli": "^3.0.2",
-    "@oxlint/plugins": "1.82.0",
+    "@changesets/cli": "^3.2.0",
+    "@oxlint/plugins": "1.98.0",
     "bun-types": "^1.5.0",
-    "lefthook": "2.1.14",
-    "web-streams-polyfill": "4.3.0"
+    "lefthook": "2.3.3",
+    "web-streams-polyfill": "4.5.1"
   }
 }
