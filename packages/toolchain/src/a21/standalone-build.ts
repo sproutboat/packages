@@ -5,6 +5,7 @@ import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
+// @ts-ignore Bun's text loader supplies a string.
 import bridgeSource from "./native-fetch-a22.c" with { type: "text" };
 import { standaloneShimA22 } from "./standalone-shim";
 import { prepareMainUnit } from "./standalone";

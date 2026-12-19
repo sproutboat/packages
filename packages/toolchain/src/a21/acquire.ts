@@ -7,6 +7,7 @@ import { existsSync } from "node:fs";
 import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { resolve } from "node:path";
+// @ts-ignore Bun's file loader supplies a path.
 import vendoredPatched from "../../vendor/porffor-patched.tar.gz" with { type: "file" };
 import { version as TOOLCHAIN_VERSION } from "../../package.json" with { type: "json" };
 import { A21_PATCH_FINGERPRINT } from "./fingerprint";

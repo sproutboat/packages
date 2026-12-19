@@ -6,10 +6,15 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import manifest from "./sources.json" with { type: "json" };
 import { applyFileHunks, parseUnifiedPatch } from "./unified-patch";
+// @ts-ignore Bun's text loader supplies a string.
 import shimFile from "./uws-shim.cpp" with { type: "text" };
+// @ts-ignore Bun's text loader supplies a string.
 import webClassesFile from "./web-classes.js" with { type: "text" };
+// @ts-ignore Bun's text loader supplies a string.
 import patch0001 from "./uws-patches/0001-remove-default-404.patch" with { type: "text" };
+// @ts-ignore Bun's text loader supplies a string.
 import patch0002 from "./uws-patches/0002-shorten-uws-errors.patch" with { type: "text" };
+// @ts-ignore Bun's text loader supplies a string.
 import patch0003 from "./uws-patches/0003-http10.patch" with { type: "text" };
 
 export const UWS_REPO_URL: string = manifest.uWebSockets.repo;

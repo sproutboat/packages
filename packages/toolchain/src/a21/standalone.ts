@@ -3,7 +3,9 @@
 // web classes and before the dispatch shim; `export default` becomes `globalThis.__forkHandler`. The server is the uWebSockets shim.
 import { readFileSync, writeFileSync } from "node:fs";
 import { webClassesSource } from "./standalone-server";
+// @ts-ignore Bun's text loader supplies a string.
 import preambleSource from "./standalone-preamble.js" with { type: "text" };
+// @ts-ignore Bun's text loader supplies a string.
 import dispatchSource from "./standalone-dispatch.js" with { type: "text" };
 
 /** The name the composed module must have: the chain's P4 and P6 key on it. */
