@@ -3678,10 +3678,15 @@ __sbDefineURLAccessor("password", function () {
 if (globalThis.crypto == null) globalThis.crypto = {};
 if (globalThis.crypto.getRandomValues == null) {
   // Every byte of the view, as WebCrypto fills it: a Uint32Array gets 4 random bytes per element.
-  // Only integer views are accepted (a Float32Array or a DataView throws TypeMismatchError), and one
-  // call may ask for at most 65536 bytes.
+  // Non-views (plain Array, null, number) throw TypeError (Bun 1.5); DataView/float views are views
+  // but not integer-type and throw TypeMismatchError. One call may ask for at most 65536 bytes.
   globalThis.crypto.getRandomValues = function (view) {
-    const integer = ArrayBuffer.isView(view) && !(view instanceof DataView) && !(view instanceof Float32Array) && !(view instanceof Float64Array);
+    if (!ArrayBuffer.isView(view)) {
+      const e = new Error("crypto.getRandomValues: argument must be an ArrayBufferView");
+      e.name = "TypeError";
+      throw e;
+    }
+    const integer = !(view instanceof DataView) && !(view instanceof Float32Array) && !(view instanceof Float64Array);
     if (!integer) {
       const e = new Error("The data argument must be an integer-type TypedArray");
       e.name = "TypeMismatchError";

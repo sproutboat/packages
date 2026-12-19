@@ -1071,7 +1071,7 @@ function checkIEEE754(buf, value, offset, ext, max, min) {
 }
 function writeFloat(buf, value, offset, littleEndian, noAssert) {
   if (value = +value, offset = offset >>> 0, !noAssert)
-    checkIEEE754(buf, value, offset, 4, 340282346638528860000000000000000000000, -340282346638528860000000000000000000000);
+    checkIEEE754(buf, value, offset, 4, 3.4028234663852886e38, -3.4028234663852886e38);
   return write(buf, value, offset, littleEndian, 23, 4), offset + 4;
 }
 Buffer.prototype.writeFloatLE = function(value, offset, noAssert) {
@@ -1082,7 +1082,7 @@ Buffer.prototype.writeFloatBE = function(value, offset, noAssert) {
 };
 function writeDouble(buf, value, offset, littleEndian, noAssert) {
   if (value = +value, offset = offset >>> 0, !noAssert)
-    checkIEEE754(buf, value, offset, 8, 179769313486231570000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000, -179769313486231570000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000);
+    checkIEEE754(buf, value, offset, 8, 1.7976931348623157e308, -1.7976931348623157e308);
   return write(buf, value, offset, littleEndian, 52, 8), offset + 8;
 }
 Buffer.prototype.writeDoubleLE = function(value, offset, noAssert) {
@@ -1630,10 +1630,10 @@ var node_path_default = path;
 
 // node:events
 var SymbolFor = Symbol.for;
-var kCapture = Symbol("kCapture");
+var kCapture = /* @__PURE__ */ Symbol("kCapture");
 var kErrorMonitor = SymbolFor("events.errorMonitor");
-var kMaxEventTargetListeners = Symbol("events.maxEventTargetListeners");
-var kMaxEventTargetListenersWarned = Symbol("events.maxEventTargetListenersWarned");
+var kMaxEventTargetListeners = /* @__PURE__ */ Symbol("events.maxEventTargetListeners");
+var kMaxEventTargetListenersWarned = /* @__PURE__ */ Symbol("events.maxEventTargetListenersWarned");
 var kRejection = SymbolFor("nodejs.rejection");
 var captureRejectionSymbol = SymbolFor("nodejs.rejection");
 var ArrayPrototypeSlice = Array.prototype.slice;
@@ -2003,10 +2003,10 @@ function read2(name) {
 var o0 = false;
 var t0;
 var env = source === undefined || source === null ? {} : {
-  get MODE() {
+  get "MODE"() {
     return o0 ? t0 : read2("MODE");
   },
-  set MODE(value) {
+  set "MODE"(value) {
     t0 = String(value);
     o0 = true;
   }

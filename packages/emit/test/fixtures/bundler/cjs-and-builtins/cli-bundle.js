@@ -61,7 +61,7 @@ var shout = function parseInt_sb(text) {
 var quote = function escape_sb(text) {
   return `"${text}"`;
 };
-var project_default = {
+var index_default = {
   async fetch(request) {
     const url = new URL(request.url);
     if (url.pathname === "/legacy")
@@ -76,6 +76,6 @@ var project_default = {
   }
 };
 export {
-  project_default as default,
+  index_default as default,
   quote
 };

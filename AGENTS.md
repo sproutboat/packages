@@ -1,15 +1,15 @@
 # Repository instructions
 
 - Bun, not Node: run scripts with `bun`, test with `bun test`, install with `bun install`. Never use `npx`; use `bunx`.
-- Lint with `oxlint .`, types with `tsc --noEmit`.
+- Lint with `bun lint`, types with `bun check`.
 - **Comments only say what the code cannot.** Make the code clear instead: a good name beats a comment. Keep a comment only for a non-obvious why (an outside constraint, a workaround, a security or privacy invariant, a choice someone would otherwise "fix", an issue reference), at most 3 lines. `sproutboat/max-comment-lines` (`.oxlint/sproutboat`) fails anything longer in `bun run lint`, except `SAFETY:` comments and tool directives. A comment edit in a file that feeds the generation fingerprint or is embedded in compiled apps (the runtime prelude and transports, the `A21_STANDALONE_SOURCES`) changes a build identity, so land it together with a generation.
-- A comment-only change is checked with `bun run check:comments` (necessary, not sufficient: types are erased before the comparison, so `tsc --noEmit` must also pass and any type or declaration change needs a manual look): every MODIFIED source file (.ts/.tsx/.js/.mjs/.cjs) must transpile byte-identical to `origin/main`. It does not compare added files or `oxlint.config.ts`, and fails on deleted or renamed ones; review those by hand.
+- A comment-only change is checked with `bun run check:comments` (necessary, not sufficient: types are erased before the comparison, so `bun check` must also pass and any type or declaration change needs a manual look): every MODIFIED source file (.ts/.tsx/.js/.mjs/.cjs) must transpile byte-identical to `origin/main`. It does not compare added files or `oxlint.config.ts`, and fails on deleted or renamed ones; review those by hand.
 - Do not use em dashes in user-facing copy, comments, documentation, or source strings. Use commas, parentheses, colons, or hyphens instead.
 - Versioning: changesets, one per PR that touches a package. Independent versions per package; breaking contract changes land with both consumers updated in the same release train.
 - Behaviour changes that an existing app can observe must be gated on a compatibility date (`globalThis.__sbCompat >= "YYYY-MM-DD"`), and the changeset must name the date. See `.changeset/README.md`; `__sbUpstream()` in `packages/runtime/src/native-fetch-prelude.js` is the worked example.
 - Native tests: `bun run test:native` runs every `test:native-*` script, 4 at a time (`NATIVE_TEST_CONCURRENCY`), and prints the full output of any that fail. `bun run test:native crypto url` runs just those. New native tests must bind ports with port 0 (the `freePort()` helper), never a fixed number, because they run side by side.
 - CI's `downstream` job builds `sproutboat/cli`'s kitchen-sink (compatibility date `2026-08-26`) against your PR. To reproduce it locally: in a CLI checkout, `bun install`, replace each `node_modules/@sproutboat/<name>` with a symlink to this repo's `packages/<name>`, then `bun run kitchen-sink` and `bun run kitchen-sink:standalone`.
-- `bun install` sets up lefthook: pre-commit formats staged files with oxfmt and lints the whole tree.
+- `bun install` sets up lefthook: pre-commit formats staged files with `bun fmt --staged` and lints the whole tree with `bun lint`.
 
 ## Lint rules that commonly fire
 
