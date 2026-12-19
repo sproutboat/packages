@@ -10,8 +10,12 @@ const cacheStart = src.indexOf("if (globalThis.caches == null) {");
 const cacheEnd = src.indexOf("// #60: Porffor's Request/Response");
 const bodyStart = src.indexOf("let __sbBodyPromisesOn = false;");
 const bodyEnd = src.indexOf("// Porffor's URL has href/origin/pathname");
+const maybeHelpStart = src.indexOf("function __sbMaybePromise(value) {");
+const maybeHelpEnd = src.indexOf("\n}", maybeHelpStart) + 2;
 if (cacheStart === -1 || cacheEnd < cacheStart) throw new Error("cache block not found in prelude");
 if (bodyStart === -1 || bodyEnd < bodyStart) throw new Error("body promise block not found in prelude");
+if (maybeHelpStart === -1 || maybeHelpEnd < maybeHelpStart || maybeHelpEnd < 2)
+  throw new Error("maybe-promise helper not found in prelude");
 
 // Porffor's readers answer synchronously before __sbInstallBodyPromises boxes them; each date gets fresh classes.
 function testClasses() {
@@ -72,6 +76,7 @@ const load = new Function(
      if (extra) for (const k in extra) req[k] = extra[k];
      return JSON.parse(__sbCall(JSON.stringify(req)));
    }
+   ${src.slice(maybeHelpStart, maybeHelpEnd)}
    ${src.slice(bodyStart, bodyEnd)}
    ${src.slice(cacheStart, cacheEnd)}
    return { install: __sbInstallBodyPromises, caches: globalThis.caches };`,
