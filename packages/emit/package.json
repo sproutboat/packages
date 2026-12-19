@@ -24,6 +24,6 @@
     "@sproutboat/assets": "^0.4.1",
     "@sproutboat/config": "^0.7.1",
     "@sproutboat/runtime": "^0.52.0",
-    "meriyah": "7.4.3"
+    "meriyah": "7.4.6"
   }
 }
