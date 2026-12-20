@@ -26,6 +26,8 @@ const THEMES = [
     "consolidate",
   ],
   ["render ABI layout and fork thunk table (P2, P3, P3b, P6)", ["0010", "0022", "0024"], "ours", "consolidate"],
+  ["unit-relative addressing in split mode (069)", ["0026"], "ours", "keep"],
+  ["interface dump hook for the app ABI (069)", ["0027"], "ours", "keep"],
   ["collector hooks", ["0012"], "ours", "keep"],
   ["per-request CPU stamp", ["0013"], "ours", "keep"],
   ["intrinsic refusal (security)", ["0016"], "ours", "keep"],
@@ -34,7 +36,7 @@ const THEMES = [
   ["self-reference callee (P21)", ["0018"], "upstream", "keep"],
   ["builtin shadow name index (P22)", ["0019"], "upstream", "keep"],
   ["typed array element access (P20/P20b)", ["0025"], "upstream", "keep"],
-  ["generated builtins_precompiled.js", ["0026"], "generated", "generated"],
+  ["generated builtins_precompiled.js", ["0028"], "generated", "generated"],
 ] as const;
 
 // One added line from each patch that is still in the shipped tree: if an alpha rebase drops or rewrites it, this
@@ -65,6 +67,8 @@ const MARKERS = [
   ["0023", "compiler/codegen.js", "const suspendPositionsCache = new WeakMap();"],
   ["0024", "compiler/render.js", "(*const porf_thk["],
   ["0025", "compiler/codegen.js", "const TYPED_ARRAY_SHARED_KINDS = TYPED_ARRAY_ELEMENT_KINDS.filter"],
+  ["0026", "compiler/render.js", "const dataRelocs = [];"],
+  ["0027", "compiler/codegen.js", "globalThis.__sbPreludeDefinedKeys = prelude;"],
 ] as const;
 
 // Fixup patches that edit lines a parent patch added on alpha 28; a squash is safe by construction.
@@ -111,7 +115,7 @@ test("every patch is classified once in a theme, the theme has one class, and fi
     for (const prefix of members) expect(classOf(prefix), `${prefix} class`).toBe(cls);
   }
   // The generated table is always the last patch.
-  expect(numbers.at(-1)).toBe("0026");
+  expect(numbers.at(-1)).toBe("0028");
   for (const [child, parent] of FIXUP_PARENTS) {
     const childFiles = touchedFiles(child);
     expect(childFiles).toEqual(touchedFiles(parent));

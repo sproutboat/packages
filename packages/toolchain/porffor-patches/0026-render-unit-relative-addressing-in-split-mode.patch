@@ -1,0 +1,164 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: baronunread <50637199+baronunread@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 02:42:43 +0100
+Subject: [PATCH] render: unit-relative addressing in split mode
+
+Restore unit-relative addressing in split mode so an app module compiled against one generation can load
+on a runtime with different common bases (design 069). Alpha 28 emits absolute data offsets, function-record
+addresses and static data image pointer offsets. For code that involves an app unit (code of an app unit, or
+a reference to an app unit's data or functions) emit unit-relative references through the per-unit bases
+(porf_fnbase_<unit>, porf_dbase_<unit>, porf_zbase_<unit>) and porf_fnrecs, and store app-unit static pointer
+slots (staticArray header and string/array elements) unit-relative plus a dataRelocs list that the app
+module's install(const SproutBases*) relocates at load.
+
+App units only: common units' code on common data keeps its absolute constants, so the common units' C files
+are meant to be byte-identical to an unpatched compile (a measured gate before any merge). Only an app unit's
+bases are writable (`u32`); the common units' bases are `const u32`. A compile with no app unit is unchanged:
+it still emits only the constant function bases.
+
+Owner exact approval 2026-12-20 (sha256 of the approved plain diff
+c812ef668f5c9678f8e6baa48e4108ab275fb7f14f2efa14eed269791ee3804b).
+
+Class: ours
+Pass: patchUnitLayout (P27 load-time bases)
+---
+ compiler/render.js | 55 ++++++++++++++++++++++++++++++++++++++--------
+ 1 file changed, 46 insertions(+), 9 deletions(-)
+
+diff --git a/compiler/render.js b/compiler/render.js
+index 599fbb2d80e09ce543bca88d543fe0f51bf60cef..0c5edbd29d4493a6d72e4cc673da012cea300565 100644
+--- a/compiler/render.js
++++ b/compiler/render.js
+@@ -249,6 +249,9 @@ export default ({ funcs, data = [], dataUnits = [], globals = [], entry = null,
+   unitOrder.push('main');
+   // sproutboat P2: app units last, pinned ABI regions
+   { const appIds = (units ?? []).filter(u => appModuleIds.has(u.id)).map(u => u.id).filter(id => unitOrder.includes(id)); for (const id of appIds) unitOrder.splice(unitOrder.indexOf(id), 1); unitOrder.push(...appIds); }
++  const appUnitIds = new Set((units ?? []).filter(u => appModuleIds.has(u.id)).map(u => u.id).filter(id => unitOrder.includes(id)));
++  // sproutboat P27: with no app unit (a plain split compile) nothing below changes
++  const appBases = split && appUnitIds.size > 0;
+ 
+   const linkFuncs = [], fnBase = {}, linkIdx = [];
+   for (const u of unitOrder) {
+@@ -305,6 +308,8 @@ export default ({ funcs, data = [], dataUnits = [], globals = [], entry = null,
+   // static layout: each unit's data and function records, then name strings, then all-zero segments (not stored)
+   const align8 = x => (x + 7) & ~7;
+   const dataOffsets = [], fnrecOff = [];
++  // sproutboat P27: pointer slots in app-unit static data are stored unit-relative and relocated at load
++  const dataRelocs = [];
+   const zeroed = data.map(seg => !seg.staticArray && seg.every(b => b === 0));
+   let off = 16; // 0 reserved (null), small pad
+   // units packed, padding between them would grow the image
+@@ -370,7 +375,7 @@ export default ({ funcs, data = [], dataUnits = [], globals = [], entry = null,
+ 
+   // per-unit output and what it references (externs and prototypes in split mode)
+   const unitParts = Object.create(null);
+-  const partsOf = u => unitParts[u] ??= { out: [], chunks: [], protos: [], globals: Object.create(null), fnbases: Object.create(null) };
++  const partsOf = u => unitParts[u] ??= { out: [], chunks: [], protos: [], globals: Object.create(null), fnbases: Object.create(null), dbases: Object.create(null), zbases: Object.create(null), app: appUnitIds.has(u) };
+   let cur = partsOf('main');
+   let emitBuf = null;
+   const emit = s => {
+@@ -516,13 +521,24 @@ export default ({ funcs, data = [], dataUnits = [], globals = [], entry = null,
+         return [`porf_box((f64)${node[N_B] >>> 0}u, ${node[N_A]})`, P_POSTFIX];
+ 
+       case K.DataRef: {
+-        return [`${dataOffsets[node[N_A]]}u`, P_PRIM];
++        const id = node[N_A];
++        // sproutboat P27: unit-relative data addressing where an app unit is involved: code of an app unit, or data of one
++        // (the runtime's main unit initialises app globals). A common unit's code on common data keeps its absolute constant.
++        if (!split || !(cur.app || appUnitIds.has(dataUnits[id]))) return [`${dataOffsets[id]}u`, P_PRIM];
++        const u = dataUnits[id];
++        if (zeroed[id]) {
++          cur.zbases[u] = true;
++          return [`(porf_zbase_${u} + ${dataOffsets[id] - zbase[u]}u)`, P_PRIM];
++        }
++        cur.dbases[u] = true;
++        return [`(porf_dbase_${u} + ${dataOffsets[id] - dbase[u]}u)`, P_PRIM];
+       }
+ 
+       case K.FuncIdx:
+         return [fnIdxExpr(funcOf(node[N_A])), P_PRIM];
+       case K.FuncRec: {
+         const f = funcOf(node[N_A]);
++        if (split && (cur.app || (f && appUnitIds.has(unitOf(f))))) return [f ? `(porf_fnrecs + ${fnIdxExpr(f)} * 8u)` : `${shakenRec}u`, P_PRIM];
+         return [`${f ? fnrecOff[linkIdx[f.index]] : shakenRec}u`, P_PRIM];
+       }
+ 
+@@ -658,7 +674,7 @@ export default ({ funcs, data = [], dataUnits = [], globals = [], entry = null,
+           });
+           // static (envless) generators still know their function: instances get its .prototype
+           if (callee === 'JV_UNDEFINED' && f.generator && !f.params.some(p => p.name === '#env'))
+-            callee = `porf_box((f64)${fnrecOff[linkIdx[f.index]]}u, ${TYPES.function})`;
++            callee = split && (cur.app || appUnitIds.has(unitOf(f))) ? `porf_box((f64)(porf_fnrecs + ${fnIdxExpr(f)} * 8u), ${TYPES.function})` : `porf_box((f64)${fnrecOff[linkIdx[f.index]]}u, ${TYPES.function})`;
+           const argvArr = argv.length ? `(jsbits[]){ ${argv.map(a => packArg(a)).join(', ')} }` : '(jsbits[]){JV_UNDEFINED_BITS}';
+           return [needsCoro(f)
+             ? `porf_coro_start(${coroFlags(f)}u, ${fnIdxExpr(f)}, ${callee}, ${env}, ${thisv}, ${newtv}, ${argv.length}, ${argvArr})`
+@@ -1482,8 +1498,11 @@ export default ({ funcs, data = [], dataUnits = [], globals = [], entry = null,
+       const off = dataOffsets[i];
+       if (seg.staticArray) {
+         const items = seg.staticArray;
++        // sproutboat P27: app-unit static pointer slots are unit-relative and listed for the loader to relocate
++        const rel = split && appUnitIds.has(dataUnits[i]);
+         writeU32(off, items.length);
+-        writeU32(off + 4, off + 16);
++        if (rel) { writeU32(off + 4, (off + 16) - dbase[dataUnits[i]]); dataRelocs.push({ at: off + 4, unit: dataUnits[i], zero: false }); }
++        else writeU32(off + 4, off + 16);
+         writeU32(off + 8, items.length);
+         for (let j = 0; j < items.length; j++) {
+           const it = items[j];
+@@ -1492,9 +1511,15 @@ export default ({ funcs, data = [], dataUnits = [], globals = [], entry = null,
+             if (it.num === 0 && 1 / it.num === Infinity) writeU64(dst, JV_ZERO_BITS);
+               else writeBytes(dst, ieee754_binary64(it.num));
+           } else if (it.str !== undefined) {
+-            writeU64(dst, jvConstBits(it.jvType ?? TYPES.bytestring, dataOffsets[it.str]));
++            const t = it.str, tu = dataUnits[t], tz = !!zeroed[t];
++            const payload = rel ? dataOffsets[t] - (tz ? zbase[tu] : dbase[tu]) : dataOffsets[t];
++            if (rel) dataRelocs.push({ at: dst, unit: tu, zero: tz });
++            writeU64(dst, jvConstBits(it.jvType ?? TYPES.bytestring, payload));
+           } else if (it.arr !== undefined) {
+-            writeU64(dst, jvConstBits(TYPES.array, dataOffsets[it.arr]));
++            const t = it.arr, tu = dataUnits[t], tz = !!zeroed[t];
++            const payload = rel ? dataOffsets[t] - (tz ? zbase[tu] : dbase[tu]) : dataOffsets[t];
++            if (rel) dataRelocs.push({ at: dst, unit: tu, zero: tz });
++            writeU64(dst, jvConstBits(TYPES.array, payload));
+           } else if (it.hole) {
+             writeU64(dst, 0n);
+           } else {
+@@ -1674,7 +1699,15 @@ export default ({ funcs, data = [], dataUnits = [], globals = [], entry = null,
+   link.push(`${st}const u32 porf_fnname[] = { ${fnNameOff.join(', ') || '0'} };\n`);
+   link.push(`const u32 porf_static_end = ${staticEnd}u;\n`);
+   if (split) {
+-    for (const u of unitOrder) link.push(`const u32 porf_fnbase_${u} = ${fnBase[u]}u;\n`);
++    // sproutboat P27: only an app unit's bases are writable (an app module overrides its own at load, install(const SproutBases*));
++    // the common units' bases stay const, with the data and zero bases added for the app units' code to refer to.
++    // fnrecs is the fixed function-record base. Nothing is added when the compile has no app unit.
++    if (appBases) link.push(`const u32 porf_fnrecs = ${fnrecBase}u;\n`);
++    for (const u of unitOrder) {
++      if (!appBases) link.push(`const u32 porf_fnbase_${u} = ${fnBase[u]}u;\n`);
++      else if (appUnitIds.has(u)) link.push(`u32 porf_fnbase_${u} = ${fnBase[u]}u;\nu32 porf_dbase_${u} = ${dbase[u]}u;\nu32 porf_zbase_${u} = ${zbase[u]}u;\n`);
++      else link.push(`const u32 porf_fnbase_${u} = ${fnBase[u]}u;\nconst u32 porf_dbase_${u} = ${dbase[u]}u;\nconst u32 porf_zbase_${u} = ${zbase[u]}u;\n`);
++    }
+   }
+   link.push('\n');
+ 
+@@ -2030,7 +2063,11 @@ ${st}jsval porf_call_dynamic_arr(jsval fn, jsval thisv, jsval newtv, jsval arr)
+       const protos = parts.protos.filter(Boolean).sort((a, b) => linkIdx[a.index] - linkIdx[b.index]);
+       cur = parts;
+       const tests = protos.map(guard);
+-      for (const x of Object.keys(parts.fnbases).sort()) text.push(`extern const u32 porf_fnbase_${x};\n`);
++      // (the qualifier follows the definition: writable for an app unit, const for a common one)
++      const baseQual = x => appUnitIds.has(x) ? '' : 'const ';
++      for (const x of Object.keys(parts.fnbases).sort()) text.push(`extern ${baseQual(x)}u32 porf_fnbase_${x};\n`);
++      for (const x of Object.keys(parts.dbases).sort()) text.push(`extern ${baseQual(x)}u32 porf_dbase_${x};\n`);
++      for (const x of Object.keys(parts.zbases).sort()) text.push(`extern ${baseQual(x)}u32 porf_zbase_${x};\n`);
+       for (const x of Object.keys(parts.globals).sort()) text.push(`extern ${CT[globalTypes[x]]} ${globalNames[x]};\n`);
+       for (const f of protos) text.push(proto(f));
+       for (const x of tests) text.push(x);
+@@ -2048,7 +2085,7 @@ ${st}jsval porf_call_dynamic_arr(jsval fn, jsval thisv, jsval newtv, jsval arr)
+ 
+   const rt = splitRuntime(prelude.join('') + rawHead);
+   const header = rt.header +
+-    `extern const u8 porf_fnflags[];\n${usesSyncAsync ? 'extern const u8 porf_fnneeds_coro[];\n' : ''}extern const u16 porf_fnlen[];\nextern const u32 porf_fnname[];\n` +
++    `extern const u8 porf_fnflags[];\n${usesSyncAsync ? 'extern const u8 porf_fnneeds_coro[];\n' : ''}extern const u16 porf_fnlen[];\nextern const u32 porf_fnname[];\n${appBases ? 'extern const u32 porf_fnrecs;\n' : ''}` +
+     linkProtos.join('');
+   const unitName = u => {
+     const name = units?.find(x => x.id === u)?.name;

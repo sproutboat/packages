@@ -1,0 +1,136 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: baronunread <50637199+baronunread@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 02:42:43 +0100
+Subject: [PATCH] codegen: interface dump hook for app ABI
+
+Design 069 keeps the app ABI apart from the build id. The app ABI has to record what the shared prelude
+leaks into app codegen (the interface). Add a hook that leaves that state on globalThis for the host
+driver to write; the file write itself lives in the sproutd build template, not here.
+
+Only when the environment variable SB_IFACE_OUT is set: collectDefinedKeys walks the shared (non-app)
+statements again to learn which keys the prelude alone defines (globalThis.__sbPreludeDefinedKeys) and
+returns the same set as before; after codegen a record is built on globalThis.__sbInterface (codegen flags,
+used types, closure slot count, the defined keys codegen reads, member and global demands, the three
+object-hack sets, global type inferences without the app's own module variables, builtins by link index,
+and the globals the prelude owns); modules.js collects the names the prelude installs on globalThis into
+globalThis.__sbPreludeOwnedGlobals. No file is written and nothing in the IR, data, names, symbols or
+function indexes changes. The only edit that runs without SB_IFACE_OUT is `const out` becoming `let out`.
+
+Owner exact approval 2026-12-20 (sha256 of the approved plain diff
+0956937f8b1a691be1b0c5449fb4cb4a5102a25fb5d5401cd2df24edb70addb0).
+
+Class: ours
+Pass: SB_IFACE_OUT interface dump (069 app ABI)
+---
+ compiler/codegen.js | 58 ++++++++++++++++++++++++++++++++++++++++++++-
+ compiler/modules.js |  4 ++++
+ 2 files changed, 61 insertions(+), 1 deletion(-)
+
+diff --git a/compiler/codegen.js b/compiler/codegen.js
+index b93edee6d6d3152449560cd7e141caa41d537973..cca46f13df4922fc602ef9b9832662d1a670fd2b 100644
+--- a/compiler/codegen.js
++++ b/compiler/codegen.js
+@@ -6374,7 +6374,7 @@ let preludeGlobals = new Map();
+ // linked modules' top-level variables, global storage even before their unit is generated
+ let moduleVars = new Set(), scriptVariables;
+ const collectDefinedKeys = program => {
+-  const out = new Set();
++  let out = new Set();
+   const walk = (node, called = false) => {
+     if (!node || typeof node !== 'object') return;
+     if (Array.isArray(node)) {
+@@ -6407,6 +6407,20 @@ const collectDefinedKeys = program => {
+     for (const k in node) if (k[0] !== '_' && k !== 'start' && k !== 'end') walk(node[k], node.type === 'CallExpression' && k === 'callee');
+   };
+   walk(program);
++  // sproutboat interface dump (069), only when SB_IFACE_OUT is set: the same walk again, once per statement of a shared
++  // (non-app) unit, to see which keys the prelude alone defines. It re-adds the same demands and returns the same set.
++  if (typeof process !== 'undefined' && process.env?.SB_IFACE_OUT) {
++    const whole = out, prelude = new Set();
++    for (const st of program.body ?? []) {
++      const unit = st._unit ?? st._hoistedUnit;
++      if (unit != null && appModuleIds.has(unit)) continue;
++      out = new Set();
++      walk(st);
++      for (const key of out) prelude.add(key);
++    }
++    out = whole;
++    globalThis.__sbPreludeDefinedKeys = prelude;
++  }
+   return out;
+ };
+ 
+@@ -7358,6 +7372,48 @@ export default (program, opts = {}) => {
+     renderGlobals.push({ name, type: globals[name].type ?? T.jsval });
+   }
+ 
++  // sproutboat interface dump (069), only when SB_IFACE_OUT is set: leave the codegen state the shared prelude leaks into app
++  // codegen on globalThis.__sbInterface for the host driver to write (the build template does, beside SB_DYNAMIC_META). No file
++  // and no import here, and nothing in the IR, data, names, symbols or function indexes changes.
++  // The interface is ONE of the app ABI inputs, not the whole contract. The app ABI also has to carry: the Porffor series hash and
++  // commit, the sha256 of porf.h and sprout-app-abi.h, the layout constants (record base, trap record, name region, zero region,
++  // function cap, DYN_REGS, PORF_CC, the thunk parameter list), the whole builtins link surface (symbol, prototype, flags, length
++  // per function; the sha256 of the builtins data image and its zero size) and the C type of every global an app can name.
++  if (typeof process !== 'undefined' && process.env?.SB_IFACE_OUT) {
++    const sorted = values => [ ...new Set([ ...values ].filter(value => typeof value === 'string')) ].sort();
++    const builtinIndex = {};
++    const builtinsByLink = funcs.filter(f => f.internal).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0) || a.index - b.index);
++    for (let i = 0; i < builtinsByLink.length; i++) if (!(builtinsByLink[i].name in builtinIndex)) builtinIndex[builtinsByLink[i].name] = i;
++    const globalInferOut = {};
++    for (const name of Object.keys(globalInfer)) {
++      const unit = /#m([0-9a-z]+)$/.exec(name)?.[1];
++      if (unit != null && appModuleIds.has(unit)) continue; // the app's own module variables, not the prelude interface
++      globalInferOut[name] = globalInfer[name];
++    }
++    // definedKeys narrowed to what codegen reads: three markers and the names of builtin prototype methods (the receiver-shadow check
++    // `definedKeys.has(protoName)`). A new error message or property name in the prelude is not read by app codegen.
++    const markers = [ '#arrayIterator', '#hasInstance', 'Proxy' ];
++    const definedOut = [ ...(globalThis.__sbPreludeDefinedKeys ?? definedKeys) ].filter(key => markers.includes(key) || builtinPrototypeFuncs.has(key));
++    globalThis.__sbInterface = {
++      format: 1,
++      codegen: {
++        mayHaveBigInt: !!mayHaveBigInt,
++        globalObjectUsed: !!globalObjectUsed,
++        usedTypes: [ ...usedTypes ].sort((a, b) => a - b),
++        moduleClosureSlots: topLevelFunc ? closureLayout(topLevelFunc).count : 0,
++        definedKeys: sorted(definedOut),
++        memberDemands: sorted(memberDemands),
++        globalDemands: sorted(globalDemands),
++        objectHackAssigned: sorted(objectHackAssigned),
++        objectHackShadowed: sorted(objectHackShadowed),
++        objectHackers: sorted(objectHackers),
++        globalInfer: globalInferOut
++      },
++      builtins: builtinIndex,
++      globals: sorted(globalThis.__sbPreludeOwnedGlobals ?? [])
++    };
++  }
++
+   return {
+     funcs: renderFuncs,
+     data,
+diff --git a/compiler/modules.js b/compiler/modules.js
+index 49347583e703e55af117fc692934c07a7f31c397..1e5e50811ed2361900d6bb72ce0d7290e91a277e 100644
+--- a/compiler/modules.js
++++ b/compiler/modules.js
+@@ -1722,6 +1722,7 @@ export default (entrySource, entryFile, opts = {}) => {
+     for (const mod of modules.values()) if (!mod.file.startsWith(RUNTIME_ROOT)) usedNames(mod.body, names, used);
+     usedNames([ ...vmSources.values() ], names, used);
+     // sproutboat P4: prelude-declared names override runtime globals
++    const preludeOwnedGlobals = new Set();
+     for (const mod of modules.values()) if (/(^|\/)shared-prelude\.js$/.test(mod.rel) && !mod.file.startsWith(RUNTIME_ROOT)) {
+       for (const st of mod.body) for (const d of st.type === 'VariableDeclaration' ? st.declarations : st.type === 'FunctionDeclaration' || st.type === 'ClassDeclaration' ? [ st ] : [])
+         if (d.id?.type === 'Identifier') used.delete(d.id.name.replace(/#m\w+$/, ''));
+@@ -1734,9 +1735,12 @@ export default (entrySource, entryFile, opts = {}) => {
+           n.arguments.length >= 2 && n.arguments[0].type === 'Identifier' && n.arguments[0].name === 'globalThis' && n.arguments[1].type === 'Literal' && typeof n.arguments[1].value === 'string') owned.add(n.arguments[1].value);
+         for (const k in n) if (k !== 'loc' && k !== 'range') walk(n[k]); };
+       walk(mod.body); for (const name of owned) used.delete(name);
++      for (const name of owned) preludeOwnedGlobals.add(name);
+       // and the members of an owned object (process.stdin when the prelude owns process): the object is the prelude's
+       for (const name of owned) for (const dotted of [ ...used ]) if (dotted.startsWith(name + '.')) used.delete(dotted);
+     }
++    // sproutboat interface dump (069), only when SB_IFACE_OUT is set: the global names the shared prelude installs on globalThis
++    if (process.env.SB_IFACE_OUT) globalThis.__sbPreludeOwnedGlobals = [ ...preludeOwnedGlobals ].sort();
+     // sproutboat P14: runtime globals pinned to the template's
+     if (process.env.SB_GLOBALS_PIN) {
+       const pin = JSON.parse(process.env.SB_GLOBALS_PIN);
