@@ -16,8 +16,12 @@ are meant to be byte-identical to an unpatched compile (a measured gate before a
 bases are writable (`u32`); the common units' bases are `const u32`. A compile with no app unit is unchanged:
 it still emits only the constant function bases.
 
-Owner exact approval 2026-12-20 (sha256 of the approved plain diff
-c812ef668f5c9678f8e6baa48e4108ab275fb7f14f2efa14eed269791ee3804b).
+Only on request (v3): the mode is on only when SB_DYNAMIC_META is set, which the sproutd build template sets on
+every app compile (its render edit writes the layout and dataRelocs there). Without it a split or native compile
+is byte-identical to an unpatched compile, so two user modules compiled raw never get unrelocated relative data.
+
+v3 of the approved v2 (owner exact approval 2026-12-20, sha256 of the approved plain diff
+c812ef668f5c9678f8e6baa48e4108ab275fb7f14f2efa14eed269791ee3804b): only the SB_DYNAMIC_META switch is new.
 
 Class: ours
 Pass: patchUnitLayout (P27 load-time bases)
@@ -26,15 +30,15 @@ Pass: patchUnitLayout (P27 load-time bases)
  1 file changed, 46 insertions(+), 9 deletions(-)
 
 diff --git a/compiler/render.js b/compiler/render.js
-index 599fbb2d80e09ce543bca88d543fe0f51bf60cef..0c5edbd29d4493a6d72e4cc673da012cea300565 100644
+index 599fbb2d80e09ce543bca88d543fe0f51bf60cef..d5fe54d5b6a9266e674b611f5061c706ad26b0a3 100644
 --- a/compiler/render.js
 +++ b/compiler/render.js
 @@ -249,6 +249,9 @@ export default ({ funcs, data = [], dataUnits = [], globals = [], entry = null,
    unitOrder.push('main');
    // sproutboat P2: app units last, pinned ABI regions
    { const appIds = (units ?? []).filter(u => appModuleIds.has(u.id)).map(u => u.id).filter(id => unitOrder.includes(id)); for (const id of appIds) unitOrder.splice(unitOrder.indexOf(id), 1); unitOrder.push(...appIds); }
-+  const appUnitIds = new Set((units ?? []).filter(u => appModuleIds.has(u.id)).map(u => u.id).filter(id => unitOrder.includes(id)));
-+  // sproutboat P27: with no app unit (a plain split compile) nothing below changes
++  const appUnitIds = new Set(typeof process !== 'undefined' && process.env?.SB_DYNAMIC_META ? (units ?? []).filter(u => appModuleIds.has(u.id)).map(u => u.id).filter(id => unitOrder.includes(id)) : []);
++  // sproutboat P27: only when the sproutd template asks (SB_DYNAMIC_META set) and there is an app unit; otherwise nothing below changes
 +  const appBases = split && appUnitIds.size > 0;
  
    const linkFuncs = [], fnBase = {}, linkIdx = [];
