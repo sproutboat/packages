@@ -34,18 +34,20 @@
       "0023-codegen-keep-suspension-positions-per-function-AST-m.patch",
       "0024-render-restore-pointer-thunk-table-for-fork-template.patch",
       "0025-codegen-typed-array-element-access-inline-with-one-c.patch",
-      "0026-builtins-regenerate-compiler-builtins_precompiled.js.patch"
+      "0026-render-unit-relative-addressing-in-split-mode.patch",
+      "0027-codegen-interface-dump-hook-for-app-ABI.patch",
+      "0028-builtins-regenerate-compiler-builtins_precompiled.js.patch"
     ],
-    "sha256": "2ac80cc9420e0266a567bc9aed4fcffdbc3a2590b139f929cfd5ee5e25981695"
+    "sha256": "b17fa2e805780787c869f4937258b08ccf646577dd1ed5eab22d4876fdf57cbd"
   },
   "tar": {
-    "sha256": "1c65be8bf954364f11de50e181a69f90fe962f8382ab695c8b621f02f9260055",
-    "bytes": 6365696
+    "sha256": "0f205686919bf78ec88d3ea7e7495c0db84e0d10fd0a9bbdd6b0c9b5e0f71c5f",
+    "bytes": 6372864
   },
   "tarball": {
     "file": "porffor-patched.tar.gz",
-    "sha256": "10abea01f18323308d0fd397fb62d6bd326fd36a283d31895d9eb340ce9912f5",
-    "bytes": 1613236,
-    "compressor": "bun 1.4.4 gzipSync level 9"
+    "sha256": "dad582c4a0a1e14cf95d3682fedf16910823234502ff425255faf5909300d0ce",
+    "bytes": 1589656,
+    "compressor": "bun 1.5.0 gzipSync level 9"
   }
 }

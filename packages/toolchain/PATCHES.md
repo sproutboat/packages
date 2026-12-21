@@ -1,7 +1,7 @@
 # Porffor patches against upstream
 
 The patch series is the source of truth: `packages/toolchain/porffor-patches/`, a `git format-patch` series of
-26 patches against ONE upstream commit, [CanadaHonk/porffor](https://github.com/CanadaHonk/porffor)
+28 patches against ONE upstream commit, [CanadaHonk/porffor](https://github.com/CanadaHonk/porffor)
 `728a70c` (tag `alpha-28`, npm `0.0.0-alpha.28`). The toolchain supports one Porffor alpha at a time. This file is the index.
 
 What ships is the patched tree: `vendor/porffor-patched.tar.gz` (the commit with the series applied) and
@@ -59,9 +59,13 @@ Applied in this order. Every patch has what and why in its commit message.
 | [`0023-codegen-keep-suspension-positions-per-function-AST-m.patch`](porffor-patches/0023-codegen-keep-suspension-positions-per-function-AST-m.patch) | keep suspension positions per function AST (module-local) | ours | none needed | a program-wide `suspendAt` list let a position in another module change this function's `unwrittenIn` decisions; collect and cache positions per function AST |
 | [`0024-render-restore-pointer-thunk-table-for-fork-template.patch`](porffor-patches/0024-render-restore-pointer-thunk-table-for-fork-template.patch) | restore pointer thunk table for fork template | ours | none needed | alpha 28 emits `porf_thk` as a switch; the fork template splits the table into shared and app tails and needs `porf_thk[]` with `porf_thk_slow` / `porf_thk_bad` |
 | [`0025-codegen-typed-array-element-access-inline-with-one-c.patch`](porffor-patches/0025-codegen-typed-array-element-access-inline-with-one-c.patch) | typed array element access inline, one compact check (P20/P20b) | upstream | not filed | inlines typed array reads/stores at the access site: Uint8Array has its own arm, the other element kinds share one arm that checks value/index/view/buffer-attached once and switches on the kind only for the element (Uint8Clamped, Int32, Uint32, Float64 inline, the rest through the helpers with the value already converted, BigInt through ToBigInt); detached views read `undefined`; carries Float16Array stores. Replaces the former two patches P20/P20b on alpha 28 |
-| [`0026-builtins-regenerate-compiler-builtins_precompiled.js.patch`](porffor-patches/0026-builtins-regenerate-compiler-builtins_precompiled.js.patch) | regenerated `builtins_precompiled.js` | generated | n/a | the precompiled builtin table, which upstream tracks; `apply` skips this patch and regenerates it, `verify` fails when it is stale |
+| [`0026-render-unit-relative-addressing-in-split-mode.patch`](porffor-patches/0026-render-unit-relative-addressing-in-split-mode.patch) | unit-relative addressing in split mode (069, P27) | ours | none needed | an app unit's code, data references and static pointer slots go through load-time bases (`porf_fnbase_<unit>`, `porf_dbase_<unit>`, `porf_zbase_<unit>`, `porf_fnrecs`) and a `dataRelocs` list relocated by `install(const SproutBases*)`, so an app module compiled against one generation loads on a runtime with different common bases; common units and a compile with no app unit are unchanged. The mode is on only when `SB_DYNAMIC_META` is set (the sproutd build template sets it); without it a split or native compile gives the same output as unpatched Porffor |
+| [`0027-codegen-interface-dump-hook-for-app-ABI.patch`](porffor-patches/0027-codegen-interface-dump-hook-for-app-ABI.patch) | interface dump hook (069, `SB_IFACE_OUT`) | ours | none needed | only with `SB_IFACE_OUT` set, leaves what the shared prelude leaks into app codegen on `globalThis.__sbInterface` (and the prelude-owned globals on `__sbPreludeOwnedGlobals`) for the host driver to write; no file is written and no IR, data, name or function index changes |
+| [`0028-builtins-regenerate-compiler-builtins_precompiled.js.patch`](porffor-patches/0028-builtins-regenerate-compiler-builtins_precompiled.js.patch) | regenerated `builtins_precompiled.js` | generated | n/a | the precompiled builtin table, which upstream tracks; `apply` skips this patch and regenerates it, `verify` fails when it is stale |
 
-Counts: 25 patches plus 1 generated: 5 upstream (`repeat`, 117 B, P21, P22, typed-array; none filed upstream), 20 ours (15 carried from alpha 26, 5 alpha-28 adaptations), 1 generated.
+Counts: 27 patches plus 1 generated: 5 upstream (`repeat`, 117 B, P21, P22, typed-array; none filed upstream), 22 ours (15 carried from alpha 26, 5 alpha-28 adaptations, 2 for design 069: 0026 and 0027), 1 generated.
+
+The generated patch is always the last one (`apply` skips it and re-adds it, `verify` regenerates it last), so the two 069 patches take 0026 and 0027 and the generated table moved from 0026 to 0028 with the same content. Slot numbers may change if another patch joins this generation.
 
 The alpha 28 rebase dropped twelve alpha 26 patches that are no longer needed: replaceAll pieces, Unicode case mapping, regexp replace callback, `select` reserved name, `Response.redirect`/`error`, dispatch argument order, written class declaration, `Date.parse` HH/HHmm offsets, array string-index store, builtin shadowing scope, method-name reference, and `s += <non-string>` in-place append. The alpha 28 audit then dropped two more that upstream fixed in alpha 28: P13 logical right-operand inference (`7e94c96f`, #456) and P16 `Date.parse` locale and legacy shapes (`befeca5c` and `95f7f537`, #455 and #490). Their repro tests stay in `patch.test.ts` / `miscompile.test.ts` where they guard the compiler's behavior against regressions and pass without the patches. Five new or restored patches plus the consolidated typed-array pass cover our shared-template model on alpha 28: inline-C interpolation in the freeze (0020, 0021), the P2 pinned layout (0022), module-local suspension positions (0023), the fork template's pointer thunk table (0024), and inline typed-array element access with the compact check (0025).
 
@@ -85,8 +89,8 @@ Dropping or adding a pass is the same flow: `git rebase -i` in the checkout, `ex
 
 ## Alpha 28 check (2026-12-17)
 
-Alpha 28 is upstream `728a70c` (tag `alpha-28`, npm `0.0.0-alpha.28`). The series is 25 patches plus the generated
-`builtins_precompiled.js`; no `ours` capability was lost. Upstream changes that pulled the rebase:
+Alpha 28 is upstream `728a70c` (tag `alpha-28`, npm `0.0.0-alpha.28`). The series was 25 patches plus the generated
+`builtins_precompiled.js` at this check (0026 and 0027 for design 069 came later, so it is now 27 patches plus the generated one); no `ours` capability was lost. Upstream changes that pulled the rebase:
 
 - **Inline C interpolation:** `Porffor.c` templates now splice JavaScript values only through `${...}` placeholders.
   The repo's runtime, standalone server, bridge and template files were migrated to that form, and our megamorphic-cache
