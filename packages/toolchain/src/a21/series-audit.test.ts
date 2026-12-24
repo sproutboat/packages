@@ -36,7 +36,8 @@ const THEMES = [
   ["self-reference callee (P21)", ["0018"], "upstream", "keep"],
   ["builtin shadow name index (P22)", ["0019"], "upstream", "keep"],
   ["typed array element access (P20/P20b)", ["0025"], "upstream", "keep"],
-  ["generated builtins_precompiled.js", ["0028"], "generated", "generated"],
+  ["codegen whole-program walks (speed only)", ["0028", "0029", "0030"], "upstream", "keep"],
+  ["generated builtins_precompiled.js", ["0031"], "generated", "generated"],
 ] as const;
 
 // One added line from each patch that is still in the shipped tree: if an alpha rebase drops or rewrites it, this
@@ -69,6 +70,9 @@ const MARKERS = [
   ["0025", "compiler/codegen.js", "const TYPED_ARRAY_SHARED_KINDS = TYPED_ARRAY_ELEMENT_KINDS.filter"],
   ["0026", "compiler/render.js", "const dataRelocs = [];"],
   ["0027", "compiler/codegen.js", "globalThis.__sbPreludeDefinedKeys = prelude;"],
+  ["0028", "compiler/codegen.js", "if (callsFunctionCtor) specializeFunctionSources(program);"],
+  ["0029", "compiler/codegen.js", "// also sets dynamicScope: with or direct eval anywhere"],
+  ["0030", "compiler/codegen.js", "const scanBuiltinWrites = program => {"],
 ] as const;
 
 // Fixup patches that edit lines a parent patch added on alpha 28; a squash is safe by construction.
@@ -115,7 +119,7 @@ test("every patch is classified once in a theme, the theme has one class, and fi
     for (const prefix of members) expect(classOf(prefix), `${prefix} class`).toBe(cls);
   }
   // The generated table is always the last patch.
-  expect(numbers.at(-1)).toBe("0028");
+  expect(numbers.at(-1)).toBe("0031");
   for (const [child, parent] of FIXUP_PARENTS) {
     const childFiles = touchedFiles(child);
     expect(childFiles).toEqual(touchedFiles(parent));

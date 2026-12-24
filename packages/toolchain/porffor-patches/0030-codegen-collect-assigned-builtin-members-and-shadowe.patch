@@ -1,0 +1,89 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: baronunread <50637199+baronunread@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 03:10:00 +0100
+Subject: [PATCH] codegen: collect assigned builtin members and shadowed
+ builtin names in one walk
+
+assignedBuiltinMembers and shadowedBuiltinNames walked the whole program one after the other, each filling a
+set of its own. scanBuiltinWrites fills both in one walk. Neither walk changed the program or read the
+other's set. They followed the same child keys in the same order: one skipped `loc` and `range`, which the
+parser never sets, the other the numeric `start` and `end`. The precompile still collects no shadowed names.
+
+It is a speed change to upstream code and gives no wrong output, so nothing is filed upstream. Output is
+unchanged: the generated C and metadata are byte-identical with and without the patch.
+
+Class: upstream
+Pass: scanBuiltinWrites
+Upstream: not filed
+---
+ compiler/codegen.js | 33 +++++++++++++--------------------
+ 1 file changed, 13 insertions(+), 20 deletions(-)
+
+diff --git a/compiler/codegen.js b/compiler/codegen.js
+index b00b2eb18da40f388dec7d77d9228f1188dfd7c6..ba6d15c509acdde985ae30bff15860e76240b57b 100644
+--- a/compiler/codegen.js
++++ b/compiler/codegen.js
+@@ -6425,22 +6425,10 @@ const collectDefinedKeys = program => {
+   return out;
+ };
+ 
+-const shadowedBuiltinNames = program => {
+-  const out = new Set();
+-  const add = id => { if (id?.type === 'Identifier' && objectHackers.includes(id.name)) out.add(id.name); };
+-  const walk = node => {
+-    if (!node || typeof node !== 'object') return;
+-    if (Array.isArray(node)) { for (const x of node) walk(x); return; }
+-    if (node.type === 'FunctionDeclaration' || node.type === 'ClassDeclaration' || node.type === 'VariableDeclarator') add(node.id);
+-    if (node.type === 'FunctionDeclaration' || node.type === 'FunctionExpression' || node.type === 'ArrowFunctionExpression') for (const x of node.params) add(x);
+-    for (const key in node) if (key !== 'start' && key !== 'end' && key[0] !== '_') walk(node[key]);
+-  };
+-  walk(program);
+-  return out;
+-};
+-
+-const assignedBuiltinMembers = program => {
+-  const out = new Set();
++// builtin members the program writes and, outside the precompile, the builtin names it binds
++const scanBuiltinWrites = program => {
++  const assigned = new Set(), shadowed = new Set(), bindings = !globalThis.precompile;
++  const addShadowed = id => { if (id?.type === 'Identifier' && objectHackers.includes(id.name)) shadowed.add(id.name); };
+   const path = node => {
+     if (node.type === 'Identifier') return node.name;
+     if (node.type !== 'MemberExpression' || node.computed || node.property.type !== 'Identifier') return null;
+@@ -6451,7 +6439,7 @@ const assignedBuiltinMembers = program => {
+     if (target?.type !== 'MemberExpression') return;
+     let p = path(target);
+     if (p?.startsWith('globalThis_')) p = p.slice(11);
+-    if (p != null && p.includes('_')) out.add('__' + p);
++    if (p != null && p.includes('_')) assigned.add('__' + p);
+   };
+   // polyfill guards (Math.x = Math.x || ..., Math.x ||= ...) keep the builtin
+   const sameMember = (a, b) => a?.type === 'MemberExpression' && b?.type === 'MemberExpression' && path(a) != null && path(a) === path(b);
+@@ -6470,10 +6458,14 @@ const assignedBuiltinMembers = program => {
+     if (node.type === 'AssignmentExpression' && !keepsBuiltin(node)) add(node.left);
+       else if (node.type === 'UpdateExpression') add(node.argument);
+       else if (node.type === 'UnaryExpression' && node.operator === 'delete') add(node.argument);
++    if (bindings) {
++      if (node.type === 'FunctionDeclaration' || node.type === 'ClassDeclaration' || node.type === 'VariableDeclarator') addShadowed(node.id);
++      if (node.type === 'FunctionDeclaration' || node.type === 'FunctionExpression' || node.type === 'ArrowFunctionExpression') for (const x of node.params) addShadowed(x);
++    }
+     for (const k in node) if (k[0] !== '_' && k !== 'loc' && k !== 'range') walk(node[k]);
+   };
+   walk(program);
+-  return out;
++  return { assigned, shadowed };
+ };
+ 
+ // builtin namespace names (Math, JSON, ...) bound per scope, X.y stays a property access where X is bound
+@@ -7269,8 +7261,9 @@ export default (program, opts = {}) => {
+   // every function it specializes calls Function
+   if (callsFunctionCtor) specializeFunctionSources(program);
+   specializeFfi(program);
+-  objectHackAssigned = assignedBuiltinMembers(program);
+-  objectHackShadowed = globalThis.precompile ? new Set() : shadowedBuiltinNames(program);
++  const builtinWrites = scanBuiltinWrites(program);
++  objectHackAssigned = builtinWrites.assigned;
++  objectHackShadowed = builtinWrites.shadowed;
+   hackScopeStack = globalThis.precompile ? null : [];
+   program = objectHack(program);
+   hackScopeStack = null;
