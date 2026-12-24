@@ -1,0 +1,68 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: baronunread <50637199+baronunread@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 03:10:00 +0100
+Subject: [PATCH] codegen: skip the assigned-class and Function-source passes
+ when they have nothing to do
+
+letAssignedClasses walks the program twice: a scan for assigned names, then a rewrite that turns assigned
+class declarations into let bindings. The rewrite ran whenever any name was assigned, so in practice always.
+specializeFunctionSources then searches every top-level function body for Function(...) calls.
+
+The scan visits every node those two walks visit (all keys except `_` ones), so it now also records the
+names of the class declarations and whether Function is called or constructed anywhere. The rewrite only
+replaces a class declaration whose name is assigned, and is skipped when there is none.
+specializeFunctionSources only picks functions whose body calls Function, and is skipped when nothing does;
+only the class rewrite runs in between, and it moves nodes without adding or removing calls. Both facts are
+collected again for every program.
+
+It is a speed change to upstream code and gives no wrong output, so nothing is filed upstream. Output is
+unchanged: the generated C and metadata are byte-identical with and without the patch.
+
+Class: upstream
+Pass: codegen pre-pass guards
+Upstream: not filed
+---
+ compiler/codegen.js | 13 ++++++++++---
+ 1 file changed, 10 insertions(+), 3 deletions(-)
+
+diff --git a/compiler/codegen.js b/compiler/codegen.js
+index cca46f13df4922fc602ef9b9832662d1a670fd2b..ec6b6ac408ee4b5ebf30c01757f06e4319505b26 100644
+--- a/compiler/codegen.js
++++ b/compiler/codegen.js
+@@ -3980,18 +3980,24 @@ const usesGlobalObject = (node, top) => {
+   return false;
+ };
+ 
++// Function(...) or new Function(...) anywhere, set by letAssignedClasses' scan for specializeFunctionSources
++let callsFunctionCtor;
++
+ // an assigned class declaration becomes let K = class K {}, K inside stays the class
+ const letAssignedClasses = program => {
+-  const assigned = new Set();
++  const assigned = new Set(), classes = new Set();
++  callsFunctionCtor = false;
+   const scan = node => {
+     if (!node || typeof node !== 'object') return;
+     if (Array.isArray(node)) return node.forEach(scan);
+     if (node.type === 'AssignmentExpression' && node.left.type === 'Identifier') assigned.add(node.left.name);
+     if (node.type === 'UpdateExpression' && node.argument.type === 'Identifier') assigned.add(node.argument.name);
++    if (node.type === 'ClassDeclaration' && node.id) classes.add(node.id.name);
++    if ((node.type === 'CallExpression' || node.type === 'NewExpression') && node.callee.name === 'Function') callsFunctionCtor = true;
+     for (const k in node) if (k[0] !== '_') scan(node[k]);
+   };
+   scan(program);
+-  if (assigned.size === 0) return;
++  if (![ ...classes ].some(x => assigned.has(x))) return;
+ 
+   const asLet = x => x?.type === 'ClassDeclaration' && assigned.has(x.id?.name) && !x.decorators?.length ? {
+     type: 'VariableDeclaration', kind: 'let', start: x.start, end: x.end, _unit: x._unit,
+@@ -7265,7 +7271,8 @@ export default (program, opts = {}) => {
+   // semantic relies on object hack happening before
+   program = desugarUsing(program);
+   letAssignedClasses(program);
+-  specializeFunctionSources(program);
++  // every function it specializes calls Function
++  if (callsFunctionCtor) specializeFunctionSources(program);
+   specializeFfi(program);
+   objectHackAssigned = assignedBuiltinMembers(program);
+   objectHackShadowed = globalThis.precompile ? new Set() : shadowedBuiltinNames(program);
