@@ -1,5 +1,13 @@
 # @sproutboat/toolchain
 
+## 0.33.1
+
+### Patch Changes
+
+- cef1a77: Three speed-only Porffor patches join the alpha 28 series. 0028 skips the assigned-class rewrite and the `Function` source specialization when a program has nothing for them, 0029 finds `with` and direct `eval` in a walk codegen already does, and 0030 collects assigned builtin members and shadowed builtin names in one walk instead of two. A compile runs 4 to 5% fewer main-thread instructions under Bun, and the generated C is byte-identical. The generated `builtins_precompiled.js` patch moves from 0028 to 0031 (same content; it stays last). The patched tarball and its manifest are re-vendored for the 31-patch series.
+- 41a83ac: Audit tests for the Porffor alpha 28 series: theme classification and surviving-tree markers for every patch, fixup-parent overlap checks for safe consolidation, byte-for-byte regeneration of `compiler/builtins_precompiled.js`, and detached typed array view reads across element kinds. No compiler or runtime behavior changes.
+- 9230e5d: Two Porffor patches for design 069 join the alpha 28 series. 0026 emits unit-relative addressing in split mode, so an app module compiled against one generation loads on a runtime with different common bases. It is on only when the sproutd build template sets `SB_DYNAMIC_META`; any other split or native compile gives the same output as unpatched Porffor. 0027 is an interface dump hook that only runs when `SB_IFACE_OUT` is set and leaves the app ABI record on `globalThis`. The generated `builtins_precompiled.js` patch moves from 0026 to 0028 (same content; it stays last). The patched tarball and its manifest are re-vendored for the 28-patch series.
+
 ## 0.33.0
 
 ### Minor Changes
