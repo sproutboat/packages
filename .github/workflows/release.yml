@@ -55,7 +55,7 @@ jobs:
       - run: bun run test:native
       - name: Version or publish
         id: changesets
-        uses: changesets/action@v1
+        uses: changesets/action@v2
         with:
           version: bun run version-packages
           publish: bun run release
