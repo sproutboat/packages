@@ -6,7 +6,7 @@
       "name": "sproutboat-packages",
       "devDependencies": {
         "@changesets/cli": "^3.2.0",
-        "@oxlint/plugins": "1.98.0",
+        "@oxlint/plugins": "1.99.0",
         "bun-types": "^1.5.0",
         "lefthook": "2.3.3",
         "web-streams-polyfill": "4.5.1",
@@ -31,7 +31,7 @@
         "@sproutboat/assets": "^0.4.1",
         "@sproutboat/config": "^0.7.1",
         "@sproutboat/runtime": "^0.52.0",
-        "meriyah": "7.4.6",
+        "meriyah": "7.4.7",
       },
     },
     "packages/runtime": {
@@ -40,7 +40,7 @@
     },
     "packages/toolchain": {
       "name": "@sproutboat/toolchain",
-      "version": "0.33.0",
+      "version": "0.33.1",
     },
     "packages/wire": {
       "name": "@sproutboat/wire",
@@ -92,7 +92,7 @@
 
     "@manypkg/tools": ["@manypkg/tools@2.1.2", "", { "dependencies": { "jju": "^1.4.0", "tinyglobby": "^0.2.13", "yaml": "^2.9.0" } }, "sha512-6QEf6yqFbETdwGITKq57aYoPfX/3K8XFNwsAlx0C1M7o8cb79sv1M3w+tWuWvIcSbNqrLF7OD7YpZMVVz335hQ=="],
 
-    "@oxlint/plugins": ["@oxlint/plugins@1.98.0", "", {}, "sha512-yOZ4Fq7szYty3KwAYADr66WhT27kwK41U26WgV08pWkp27WZFtdjuwJSzzgp5bTmSQe/q9DA1MU0W+j+KbXtZw=="],
+    "@oxlint/plugins": ["@oxlint/plugins@1.99.0", "", {}, "sha512-CjStYF1dca8eRftFH/oCDUCYSBOngmO191mve1OuDX4uPQKiHOHaG9zIeip1DTedkzXDyPfrQT5YuqLU0aalZw=="],
 
     "@pnpm/deps.graph-sequencer": ["@pnpm/deps.graph-sequencer@1100.0.1", "", {}, "sha512-pOr5+q1fLYKwFN3LAJuGZEnfXDcQ73zqgDHMtGy+K+uIoUqyY+6MeDCWFwfu+4EFuq76I5EPFofoNAI+Bmmq4A=="],
 
@@ -158,7 +158,7 @@
 
     "lefthook-windows-x64": ["lefthook-windows-x64@2.3.3", "", { "os": "win32", "cpu": "x64" }, "sha512-liIiNioWnIBElfkr3joUBLBB44ctz3udXedGWmgKXeEYBC0MYKuF/Y9UREg7gQvHgZuT0KLk6Xbn/L1yk2uyNQ=="],
 
-    "meriyah": ["meriyah@7.4.6", "", {}, "sha512-FGeQdQ6xoOBNFUbxAoT74iCV94MOlNBivFFm9KkYnqVNErwxbgBUOaQUOZU3+p7TLCj6QXQI/Y4eHMWXghFmuQ=="],
+    "meriyah": ["meriyah@7.4.7", "", {}, "sha512-J+ShbMI14TpgcAV1O+e4h9SYkOS7+4WKhufD4tjVe92aQKsxxLa+KTtypYVZSr0RKgpeL+npRRDBNZ8h8ZSjmw=="],
 
     "package-manager-detector": ["package-manager-detector@1.8.0", "", {}, "sha512-yQA4H19AmPEoMUeavPMDIe1higySl/gH/yaQrkT/s07Qp+7pp2hYz30N3z2l5BkjVkF9Ow6o0wjJamm2y7Sn0A=="],
 
